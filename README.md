@@ -70,7 +70,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration, simulator bean configuration, the initial Flyway schema and H2 configuration, and JPA mappings and repositories for both tables.
+Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration, simulator bean configuration, the initial Flyway schema and H2 configuration, JPA mappings and repositories for both tables, and request-level validation and normalization.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -122,9 +122,11 @@ Planned scope cuts to confirm against the final implementation: no automatic ret
 
 Persistence verification: Maven 3.10.2 `clean verify` passed on Java 21 in a temporary project copy using cached dependencies (3 tests, 0 failures). The Windows wrapper failed to start Maven in the agent environment, so the cached distribution was invoked directly. Spring Boot applied the Flyway migration to in-memory H2 and Hibernate validated the JPA mappings. The tests cover the unique serial constraint within an operation, the JPA round-trip, and repository writes and account-scoped reads. The repository test confirms the owning account can load the operation and both device rows, and a different account gets empty results from both repositories.
 
-No business tests have been executed yet. Planned coverage:
+Request validation verification: Maven 3.10.2 `clean verify` passed using the same fallback (32 tests, 0 failures). The 29 validator cases cover required inputs, setting keys, numeric boundaries and normalization, invalid values, and serial deduplication in input order.
 
-- Setting/model/range validation, partial acceptance, deduplication and account isolation.
+Remaining planned coverage:
+
+- Per-device model compatibility, ownership and partial acceptance.
 - Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.
 - Rejection, gateway unavailability, missing and duplicate acknowledgements, timeout and late reconciliation.
 - Revert eligibility, adjusted applied values, unknown previous values, subsequent changes, no-ops, repeated revert and active-operation rejection.
