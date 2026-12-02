@@ -90,6 +90,30 @@ public class DeviceUpdateEntity {
         this.updatedAt = createdAt;
     }
 
+    public void markSent(String commandId, Instant sentAt) {
+        this.commandId = commandId;
+        this.sentAt = sentAt;
+        this.updatedAt = sentAt;
+        this.state = DeviceUpdateState.SENT;
+    }
+
+    public void markDispatchFailed(String reason, Instant completedAt) {
+        this.reason = reason;
+        this.completedAt = completedAt;
+        this.updatedAt = completedAt;
+        this.state = DeviceUpdateState.FAILED;
+    }
+
+    public void recordAcknowledgement(DeviceUpdateState outcome, String reportedValue, String reason,
+                                      Instant acknowledgedAt, Instant completedAt) {
+        this.state = outcome;
+        this.reportedValue = reportedValue;
+        this.reason = reason;
+        this.acknowledgedAt = acknowledgedAt;
+        this.completedAt = completedAt;
+        this.updatedAt = completedAt;
+    }
+
     public UUID getId() {
         return id;
     }
