@@ -78,12 +78,32 @@ public class RevertEligibilityService {
     }
 
     Map<String, String> findHistoryBlocks(BulkUpdateEntity original, List<DeviceUpdateEntity> candidates) {
+        return findHistoryBlocks(original.getAccountId(), original.getSettingKey(), List.of(original.getId()), candidates);
+    }
+
+    String findDispatchHistoryBlock(DeviceUpdateEntity revertDevice) {
+        var revert = revertDevice.getBulkUpdate();
+        UUID originalId = revert.getRevertsBulkUpdateId();
+        String serial = revertDevice.getSerialNumber();
+        var original = deviceUpdates.findByBulkUpdate_IdAndBulkUpdate_AccountIdAndBulkUpdate_SettingKeyAndSerialNumber(
+                originalId, revert.getAccountId(), revert.getSettingKey(), serial)
+                .filter(device -> device.getState() == SUCCEEDED);
+        if (original.isEmpty()) {
+            return "ORIGINAL_NOT_CONFIRMED";
+        }
+
+        return findHistoryBlocks(revert.getAccountId(), revert.getSettingKey(),
+                List.of(originalId, revert.getId()), List.of(original.get())).get(serial);
+    }
+
+    private Map<String, String> findHistoryBlocks(String accountId, String settingKey, List<UUID> excludedOperationIds,
+                                                  List<DeviceUpdateEntity> candidates) {
         if (candidates.isEmpty()) {
             return Map.of();
         }
         var candidateSerials = candidates.stream().map(DeviceUpdateEntity::getSerialNumber).toList();
-        var historyBySerial = deviceUpdates.findRevertHistory(original.getAccountId(), original.getSettingKey(),
-                        original.getId(), candidateSerials, ACTIVE_STATES)
+        var historyBySerial = deviceUpdates.findRevertHistory(accountId, settingKey, excludedOperationIds,
+                        candidateSerials, ACTIVE_STATES)
                 .stream().collect(Collectors.groupingBy(RevertHistoryRow::getSerialNumber));
         Map<String, String> blocks = new HashMap<>();
         for (var candidate : candidates) {
@@ -114,13 +134,16 @@ public class RevertEligibilityService {
         }
 
         String currentValue = gateway.reportedSettings(serial).get(original.getSettingKey());
+        String settingsBlock = findSettingsBlock(currentValue, device.getReportedValue());
+        return settingsBlock == null ? new DeviceDecision(serial, candidate.restoreTarget(), null)
+                : new DeviceDecision(serial, null, settingsBlock);
+    }
+
+    static String findSettingsBlock(String currentValue, String expectedValue) {
         if (currentValue == null) {
-            return new DeviceDecision(serial, null, "CURRENT_VALUE_UNKNOWN");
+            return "CURRENT_VALUE_UNKNOWN";
         }
-        if (!currentValue.equals(device.getReportedValue())) {
-            return new DeviceDecision(serial, null, "CONFIGURATION_CHANGED");
-        }
-        return new DeviceDecision(serial, candidate.restoreTarget(), null);
+        return currentValue.equals(expectedValue) ? null : "CONFIGURATION_CHANGED";
     }
 
     private String historySkipReason(Instant originalDispatchStartedAt, List<RevertHistoryRow> history) {

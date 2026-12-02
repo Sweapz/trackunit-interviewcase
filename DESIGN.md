@@ -41,8 +41,8 @@ Reject later updates for the same account/device/setting while a row is PENDING,
 
 ## State machine
 
-- PENDING → DISPATCHING (claim), SKIPPED (revert becomes unsafe before dispatch).
-- DISPATCHING → SENT (command ID persisted), FAILED (known dispatch failure), or uncertain recovery outcome if implemented.
+- PENDING → DISPATCHING (claim).
+- DISPATCHING → SENT (command ID persisted), FAILED (known dispatch failure), or SKIPPED (a revert fails its pre-send checks). Uncertain sends stay DISPATCHING.
 - SENT → SUCCEEDED (APPLIED), FAILED (REJECTED), TIMED_OUT (deadline).
 - TIMED_OUT → SUCCEEDED or FAILED (late acknowledgement); preserve timed_out_at.
 - REJECTED and SKIPPED can be initial states; SUCCEEDED/FAILED/REJECTED/SKIPPED do not change on duplicate acknowledgements.

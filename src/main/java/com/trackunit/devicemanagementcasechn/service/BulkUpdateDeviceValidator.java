@@ -32,7 +32,7 @@ public class BulkUpdateDeviceValidator {
         return new DeviceEligibility(serial, null);
     }
 
-    private boolean supportsSetting(String model, String settingKey) {
+    static boolean supportsSetting(String model, String settingKey) {
         boolean isTuModel = "TU600".equals(model) || "TU700".equals(model);
         return switch (settingKey) {
             case "operatingMode", "input1OffsetHours" -> isTuModel;

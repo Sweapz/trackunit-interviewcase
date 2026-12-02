@@ -152,10 +152,14 @@ Revert history verification: Maven 3.10.2 `clean verify` passed using the same f
 
 Revert persistence verification: Maven 3.10.2 `clean verify` passed using the same fallback (89 tests, 0 failures). Five H2 cases cover per-device targets, skipped rows, conflicts and completed updates detected at write time, concurrent duplicate requests, and a repeat request after a late acknowledgement. Creation and revert share one application-instance lock through commit. The live settings check occurs before the write transaction, so the value can still change before dispatch.
 
+Revert dispatch verification: Maven 3.10.2 `clean verify` passed using the same fallback (98 tests, 0 failures). Nine H2 cases verify that a claimed revert sends its stored restore target only after ownership, model, history, and current-value checks pass. An unsafe revert is marked `SKIPPED` and a failed directory or settings read is marked `FAILED`. The current-value check narrows the interval before sending. The device can still change before applying the command.
+
+Revert history lookup failure verification: Maven 3.10.2 `clean verify` passed using the same fallback (99 tests, 0 failures). The regression test injects a repository read failure after a revert is claimed and verifies that H2 records `FAILED` with `REVERT_HISTORY_LOOKUP_FAILED` before any settings read or gateway send.
+
 Remaining planned coverage:
 
 - Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.
-- Dispatch-time revert revalidation and end-to-end revert through GraphQL.
+- End-to-end revert through GraphQL.
 
 Use deterministic simulator seeds and accelerated timing where appropriate; avoid arbitrary sleeps. Record actual tests, commands and results before submission, and explicitly list omitted coverage.
 

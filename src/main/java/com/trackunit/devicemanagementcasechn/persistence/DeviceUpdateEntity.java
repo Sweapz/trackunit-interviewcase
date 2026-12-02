@@ -98,10 +98,18 @@ public class DeviceUpdateEntity {
     }
 
     public void markDispatchFailed(String reason, Instant completedAt) {
+        completeDispatchWithoutSending(DeviceUpdateState.FAILED, reason, completedAt);
+    }
+
+    public void markDispatchSkipped(String reason, Instant completedAt) {
+        completeDispatchWithoutSending(DeviceUpdateState.SKIPPED, reason, completedAt);
+    }
+
+    private void completeDispatchWithoutSending(DeviceUpdateState state, String reason, Instant completedAt) {
         this.reason = reason;
         this.completedAt = completedAt;
         this.updatedAt = completedAt;
-        this.state = DeviceUpdateState.FAILED;
+        this.state = state;
     }
 
     public UUID getId() {

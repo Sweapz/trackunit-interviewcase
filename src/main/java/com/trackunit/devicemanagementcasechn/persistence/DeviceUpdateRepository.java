@@ -19,6 +19,9 @@ public interface DeviceUpdateRepository extends Repository<DeviceUpdateEntity, U
 
     List<DeviceUpdateEntity> findAllByBulkUpdate_IdAndBulkUpdate_AccountId(UUID bulkUpdateId, String accountId);
 
+    Optional<DeviceUpdateEntity> findByBulkUpdate_IdAndBulkUpdate_AccountIdAndBulkUpdate_SettingKeyAndSerialNumber(
+            UUID bulkUpdateId, String accountId, String settingKey, String serialNumber);
+
     @Query("""
             select device.id from DeviceUpdateEntity device
             where device.state = :state
@@ -43,7 +46,7 @@ public interface DeviceUpdateRepository extends Repository<DeviceUpdateEntity, U
             from DeviceUpdateEntity device
             where device.bulkUpdate.accountId = :accountId
               and device.bulkUpdate.settingKey = :settingKey
-              and device.bulkUpdate.id <> :originalOperationId
+              and device.bulkUpdate.id not in :excludedOperationIds
               and device.serialNumber in :serialNumbers
               and (device.state in :activeStates or device.state in (
                   com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SUCCEEDED,
@@ -52,7 +55,7 @@ public interface DeviceUpdateRepository extends Repository<DeviceUpdateEntity, U
             """)
     List<RevertHistoryRow> findRevertHistory(
             @Param("accountId") String accountId, @Param("settingKey") String settingKey,
-            @Param("originalOperationId") UUID originalOperationId,
+            @Param("excludedOperationIds") Collection<UUID> excludedOperationIds,
             @Param("serialNumbers") Collection<String> serialNumbers,
             @Param("activeStates") Collection<DeviceUpdateState> activeStates);
 
