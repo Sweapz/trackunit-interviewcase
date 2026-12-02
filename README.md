@@ -70,7 +70,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, and a creation service that validates requests, captures reported values, and commits the operation and device rows.
+Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, a creation service that validates requests and commits operation and device rows, and an atomic claim for pending dispatch rows.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -129,6 +129,8 @@ Per-device validation verification: Maven 3.10.2 `clean verify` passed using the
 Snapshot verification: Maven 3.10.2 `clean verify` passed using the same fallback (43 tests, 0 failures). The new mixed-request test checks that the gateway gets exactly one settings read per eligible device, that the previous value comes from the gateway, and that a missing setting stays unknown.
 
 Creation verification: Maven 3.10.2 `clean verify` passed using the same fallback (46 tests, 0 failures). Three H2 integration tests verify committed snapshots and partial acceptance, rollback of both tables after a device insert failure, and conflict rejection for the shared device in two concurrent requests. The creation lock is local to one application instance and is held through transaction completion.
+
+Dispatch claim verification: Maven 3.10.2 `clean verify` passed using the same fallback (48 tests, 0 failures). Two H2 integration tests verify that the claim commits `DISPATCHING` with its timestamps and incremented version, that a repeat leaves the row unchanged, and that only one concurrent caller succeeds.
 
 Remaining planned coverage:
 

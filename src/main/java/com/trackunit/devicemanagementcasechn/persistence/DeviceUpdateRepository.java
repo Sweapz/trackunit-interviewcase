@@ -1,9 +1,11 @@
 package com.trackunit.devicemanagementcasechn.persistence;
 
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -25,4 +27,16 @@ public interface DeviceUpdateRepository extends Repository<DeviceUpdateEntity, U
             @Param("accountId") String accountId, @Param("settingKey") String settingKey,
             @Param("serialNumbers") Collection<String> serialNumbers,
             @Param("states") Collection<DeviceUpdateState> states);
+
+    @Modifying
+    @Query("""
+            update DeviceUpdateEntity device
+               set device.state = com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.DISPATCHING,
+                   device.dispatchStartedAt = :claimedAt,
+                   device.updatedAt = :claimedAt,
+                   device.version = device.version + 1
+             where device.id = :id
+               and device.state = com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.PENDING
+            """)
+    int claimPending(@Param("id") UUID id, @Param("claimedAt") Instant claimedAt);
 }
