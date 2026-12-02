@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.FAILED;
+import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.PENDING;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.REJECTED;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SUCCEEDED;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.TIMED_OUT;
@@ -51,6 +52,8 @@ class BulkUpdateHttpTest {
                     id kind status settingKey value createdAt
                     counts { total pending dispatching sent succeeded failed timedOut rejected skipped }
                     devices { serialNumber state requestedValue reportedValue previousValue reason updatedAt timedOutAt }
+                    reverts { id }
+                    revertedBy { id }
                 }
             }
             """;
@@ -61,6 +64,19 @@ class BulkUpdateHttpTest {
                         id kind status settingKey value
                         counts { total pending rejected }
                         devices { serialNumber state previousValue requestedValue reason }
+                    }
+                    errors { code message serialNumber }
+                }
+            }
+            """;
+    private static final String REVERT = """
+            mutation RevertBulkUpdate($id: ID!) {
+                revertBulkUpdate(id: $id) {
+                    bulkUpdate {
+                        id kind status value
+                        reverts { id }
+                        counts { total pending skipped }
+                        devices { serialNumber state requestedValue reason }
                     }
                     errors { code message serialNumber }
                 }
@@ -262,12 +278,126 @@ class BulkUpdateHttpTest {
         assertThat(countOperations()).isEqualTo(existingOperations);
     }
 
+    @Test
+    void repeatRevertReturnsTheSameOperationAndRowsAndLinksAreAccountScoped() throws Exception {
+        UUID originalId = insertOperation(ACCOUNT_ID);
+        insertOriginalDevice(originalId, "3416459", SUCCEEDED, "POWER_SAVE", "ALWAYS_ON");
+        insertOriginalDevice(originalId, "3410277", SUCCEEDED, "ALWAYS_ON", "DEEP_SLEEP");
+        insertOriginalDevice(originalId, "3512858", TIMED_OUT, "DEEP_SLEEP", null);
+
+        var firstResponse = revert(originalId.toString(), ACCOUNT_ID)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.kind").value("REVERT"))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.value").value(nullValue()))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.reverts.id").value(originalId.toString()))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.counts.total").value(3))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.counts.pending").value(2))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.counts.skipped").value(1))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.devices[?(@.serialNumber == '3416459')].requestedValue",
+                        contains("POWER_SAVE")))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.devices[?(@.serialNumber == '3410277')].requestedValue",
+                        contains("ALWAYS_ON")))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.errors", hasSize(1)))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.errors[0].code").value("ORIGINAL_NOT_CONFIRMED"))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.errors[0].serialNumber").value("3512858"))
+                .andReturn();
+        String revertId = json.readTree(firstResponse.getResponse().getContentAsString())
+                .at("/data/revertBulkUpdate/bulkUpdate/id").asText();
+        var originalRevertRows = deviceRowIds(revertId);
+        assertThat(originalRevertRows).hasSize(3);
+
+        jdbc.update("""
+                UPDATE device_update SET state = 'SUCCEEDED', reported_value = 'ALWAYS_ON', acknowledged_at = CURRENT_TIMESTAMP
+                WHERE bulk_update_id = ? AND serial_number = '3512858'
+                """, originalId);
+
+        revert(originalId.toString().toUpperCase(Locale.ROOT), ACCOUNT_ID)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.id").value(revertId))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate.counts.skipped").value(1))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.errors[0].serialNumber").value("3512858"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM bulk_update WHERE reverts_bulk_update_id = ?",
+                Integer.class, originalId)).isEqualTo(1);
+        assertThat(deviceRowIds(revertId)).isEqualTo(originalRevertRows);
+
+        query(originalId.toString(), ACCOUNT_ID)
+                .andExpect(jsonPath("$.data.bulkUpdate.revertedBy.id").value(revertId));
+        query(revertId, ACCOUNT_ID)
+                .andExpect(jsonPath("$.data.bulkUpdate.reverts.id").value(originalId.toString()));
+        for (String id : List.of(originalId.toString(), revertId)) {
+            query(id, "acc_other")
+                    .andExpect(jsonPath("$.errors").doesNotExist())
+                    .andExpect(jsonPath("$.data.bulkUpdate").value(nullValue()));
+        }
+    }
+
+    @Test
+    void missingForeignAndMalformedRevertIdsReturnTheSamePayloadError() throws Exception {
+        UUID foreignId = insertOperation("acc_other");
+        insertOperation(ACCOUNT_ID, UUID.fromString("02345678-89ab-4def-8123-456789abcdef"));
+
+        for (String id : List.of(foreignId.toString(), UUID.randomUUID().toString(),
+                "invalid-id", "2345678-89ab-4def-8123-456789abcdef")) {
+            expectRevertError(id, "BULK_UPDATE_NOT_FOUND", "Bulk update not found");
+        }
+    }
+
+    @Test
+    void rejectsActiveOriginalsAndRevertOfRevertRequests() throws Exception {
+        UUID activeId = insertOperation(ACCOUNT_ID);
+        insertDevice(activeId, PENDING);
+        UUID originalId = insertOperation(ACCOUNT_ID);
+        UUID revertId = insertLinkedOperation(ACCOUNT_ID, originalId);
+
+        expectRevertError(activeId.toString(), "ORIGINAL_IN_PROGRESS", "Bulk update is still in progress");
+        expectRevertError(revertId.toString(), "REVERT_OF_REVERT", "A revert operation cannot be reverted");
+    }
+
+    @Test
+    void scopesBothNestedLinkLookupsToTheRequestAccount() throws Exception {
+        UUID originalId = insertOperation(ACCOUNT_ID);
+        UUID foreignRevertId = insertLinkedOperation("acc_other", originalId);
+
+        query(originalId.toString(), ACCOUNT_ID)
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.bulkUpdate.revertedBy").value(nullValue()));
+        query(foreignRevertId.toString(), "acc_other")
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.bulkUpdate.reverts").value(nullValue()));
+    }
+
+    private void expectRevertError(String id, String code, String message) throws Exception {
+        int existingOperations = countOperations();
+        revert(id, ACCOUNT_ID)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.revertBulkUpdate.bulkUpdate").value(nullValue()))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.errors", hasSize(1)))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.errors[0].code").value(code))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.errors[0].message").value(message))
+                .andExpect(jsonPath("$.data.revertBulkUpdate.errors[0].serialNumber").value(nullValue()));
+        assertThat(countOperations()).isEqualTo(existingOperations);
+    }
+
+    private List<String> deviceRowIds(String operationId) {
+        return jdbc.queryForList("""
+                SELECT CAST(id AS VARCHAR) FROM device_update WHERE bulk_update_id = ? ORDER BY id
+                """, String.class, UUID.fromString(operationId));
+    }
+
     private int countOperations() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM bulk_update", Integer.class);
     }
 
     private ResultActions create(Map<String, Object> input, String accountId) throws Exception {
         return execute(CREATE, Map.of("input", input), accountId);
+    }
+
+    private ResultActions revert(String id, String accountId) throws Exception {
+        return execute(REVERT, Map.of("id", id), accountId);
     }
 
     private ResultActions query(String id, String accountId) throws Exception {
@@ -295,6 +425,26 @@ class BulkUpdateHttpTest {
                 VALUES (?, ?, 'operatingMode', 'POWER_SAVE', ?)
                 """, operationId, accountId, CREATED_AT);
         return operationId;
+    }
+
+    private UUID insertLinkedOperation(String accountId, UUID originalId) {
+        UUID operationId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO bulk_update (id, account_id, setting_key, created_at, reverts_bulk_update_id)
+                VALUES (?, ?, 'operatingMode', ?, ?)
+                """, operationId, accountId, CREATED_AT, originalId);
+        return operationId;
+    }
+
+    private void insertOriginalDevice(UUID operationId, String serial, DeviceUpdateState state, String previousValue,
+                                      String reportedValue) {
+        jdbc.update("""
+                INSERT INTO device_update (id, bulk_update_id, serial_number, previous_value, requested_value,
+                    reported_value, state, created_at, updated_at, dispatch_started_at, acknowledged_at, timed_out_at)
+                VALUES (?, ?, ?, ?, 'POWER_SAVE', ?, ?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), operationId, serial, previousValue, reportedValue, state.name(),
+                CREATED_AT, CREATED_AT, CREATED_AT, state == SUCCEEDED ? CREATED_AT.plusSeconds(5) : null,
+                state == TIMED_OUT ? CREATED_AT.plusSeconds(120) : null);
     }
 
     private void insertDevice(UUID operationId, DeviceUpdateState state) {

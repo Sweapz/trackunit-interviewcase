@@ -19,6 +19,10 @@ import java.util.stream.Collectors;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.ACTIVE_STATES;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SUCCEEDED;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.TIMED_OUT;
+import static com.trackunit.devicemanagementcasechn.service.RevertRequestException.Code.ACCOUNT_ID_REQUIRED;
+import static com.trackunit.devicemanagementcasechn.service.RevertRequestException.Code.BULK_UPDATE_NOT_FOUND;
+import static com.trackunit.devicemanagementcasechn.service.RevertRequestException.Code.ORIGINAL_IN_PROGRESS;
+import static com.trackunit.devicemanagementcasechn.service.RevertRequestException.Code.REVERT_OF_REVERT;
 
 @Service
 public class RevertEligibilityService {
@@ -44,12 +48,12 @@ public class RevertEligibilityService {
 
     BulkUpdateEntity requireOriginal(String accountId, UUID operationId) {
         if (accountId == null || accountId.isBlank()) {
-            throw new IllegalArgumentException("Account ID is required");
+            throw new RevertRequestException(ACCOUNT_ID_REQUIRED);
         }
         var original = bulkUpdates.findByIdAndAccountId(operationId, accountId)
-                .orElseThrow(() -> new IllegalArgumentException("Bulk update not found"));
+                .orElseThrow(() -> new RevertRequestException(BULK_UPDATE_NOT_FOUND));
         if (original.getRevertsBulkUpdateId() != null) {
-            throw new IllegalArgumentException("A revert operation cannot be reverted");
+            throw new RevertRequestException(REVERT_OF_REVERT);
         }
         return original;
     }
@@ -58,7 +62,7 @@ public class RevertEligibilityService {
         var devices = deviceUpdates.findAllByBulkUpdate_IdAndBulkUpdate_AccountId(
                 original.getId(), original.getAccountId());
         if (devices.stream().anyMatch(device -> ACTIVE_STATES.contains(device.getState()))) {
-            throw new IllegalArgumentException("Bulk update is still in progress");
+            throw new RevertRequestException(ORIGINAL_IN_PROGRESS);
         }
 
         var storedDecisions = devices.stream()

@@ -37,6 +37,10 @@ public class BulkUpdateQueryService {
         return bulkUpdates.findByIdAndAccountId(operationId, accountId).map(this::toView);
     }
 
+    public Optional<BulkUpdateView> findRevert(String accountId, UUID originalId) {
+        return bulkUpdates.findByAccountIdAndRevertsBulkUpdateId(accountId, originalId).map(this::toView);
+    }
+
     private BulkUpdateView toView(BulkUpdateEntity operation) {
         var devices = deviceUpdates.findAllByBulkUpdate_IdAndBulkUpdate_AccountId(operation.getId(), operation.getAccountId());
         var countsByState = new EnumMap<DeviceUpdateState, Integer>(DeviceUpdateState.class);
@@ -56,7 +60,8 @@ public class BulkUpdateQueryService {
                 .toList();
         var kind = operation.getRevertsBulkUpdateId() == null ? BulkUpdateKind.UPDATE : BulkUpdateKind.REVERT;
         return new BulkUpdateView(operation.getId().toString(), kind, status, operation.getSettingKey(),
-                operation.getRequestedValue(), operation.getCreatedAt().toString(), counts, deviceViews);
+                operation.getRequestedValue(), operation.getCreatedAt().toString(), counts, deviceViews,
+                operation.getRevertsBulkUpdateId());
     }
 
     private BulkUpdateDeviceView toDeviceView(DeviceUpdateEntity device) {
@@ -67,7 +72,8 @@ public class BulkUpdateQueryService {
     }
 
     public record BulkUpdateView(String id, BulkUpdateKind kind, BulkUpdateStatus status, String settingKey,
-                                 String value, String createdAt, DeviceCounts counts, List<BulkUpdateDeviceView> devices) {
+                                 String value, String createdAt, DeviceCounts counts, List<BulkUpdateDeviceView> devices,
+                                 UUID revertsOperationId) {
     }
 
     public record BulkUpdateDeviceView(String serialNumber, DeviceUpdateState state, String requestedValue,

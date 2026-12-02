@@ -28,7 +28,7 @@ The acknowledgement timeout defaults to two minutes from dispatch start (`bulk-u
 
 ## Example GraphQL requests
 
-The `bulkUpdate` query and `createBulkUpdate` mutation are verified through MockMvc. The query returns `null` for foreign, missing, or malformed IDs. The revert mutation example describes the planned API. All requests use the account header above and `Content-Type: application/json` when sent over HTTP. The example serial numbers exist in the supplied CSV under `acc_nordbyg`.
+All three GraphQL operations are verified through MockMvc. The `bulkUpdate` query returns `null` for foreign, missing, or malformed IDs. All requests use the account header above and `Content-Type: application/json` when sent over HTTP. The example serial numbers exist in the supplied CSV under `acc_nordbyg`.
 
 Create a bulk update:
 
@@ -55,13 +55,15 @@ query GetBulkUpdate($id: ID!) {
     id kind status settingKey value
     counts { total pending dispatching sent succeeded failed timedOut rejected skipped }
     devices { serialNumber state previousValue requestedValue reportedValue reason updatedAt timedOutAt }
+    reverts { id }
+    revertedBy { id }
   }
 }
 ```
 
 Use `{"id":"<operation ID>"}` as the GraphQL variables.
 
-The planned revert mutation:
+Revert a completed operation:
 
 ```graphql
 mutation Revert($id: ID!) {
@@ -76,13 +78,13 @@ mutation Revert($id: ID!) {
 }
 ```
 
-Use the original operation ID after it has completed. Poll the returned revert ID in the same way. Update examples to match the final schema and verify them manually.
+Use the original operation ID after it has completed. Poll the returned revert ID in the same way. The revert links back to the original through `reverts`, and the original exposes the revert through `revertedBy`. Both links are scoped to the requesting account.
+
+A repeat request returns the existing revert ID and its persisted device results. The revert payload includes a reason and serial number for each skipped device. Missing, foreign, or malformed IDs return `BULK_UPDATE_NOT_FOUND`. Requests for an active original or a revert operation return `ORIGINAL_IN_PROGRESS` or `REVERT_OF_REVERT`.
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, scheduled dispatch with atomic claims and acknowledgement reconciliation, persistence of linked revert operations, and account-scoped GraphQL creation and polling.
-
-Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
+The GraphQL backend accepts bulk configuration requests, validates each device, persists the operation in H2 through JPA, dispatches commands asynchronously through the simulator, and tracks acknowledgements and timeouts. Clients can poll progress and individual outcomes, and request a linked revert operation for eligible devices.
 
 The provided simulator remains unchanged. No frontend is required.
 
@@ -166,10 +168,11 @@ GraphQL query verification: Maven 3.10.2 `clean verify` passed using the same fa
 
 GraphQL creation verification: Maven 3.10.2 `clean verify` passed using the same fallback (115 tests, 0 failures). Nine additional MockMvc cases cover mixed-device creation, owner-only polling of the result, validation errors with no database writes, and account header enforcement.
 
+GraphQL revert verification: Maven 3.10.2 `clean verify` passed using the same fallback (119 tests, 0 failures). Four additional MockMvc cases cover per-device targets and skip errors, repeat requests preserving the same operation and device rows after the original outcome changes, request errors with no writes, and account-scoped operation links.
+
 Remaining planned coverage:
 
-- Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.
-- End-to-end revert through GraphQL.
+- A full GraphQL workflow with scheduling enabled, from creation through simulator acknowledgement, revert, and final status.
 
 Use deterministic simulator seeds and accelerated timing where appropriate; avoid arbitrary sleeps. Record actual tests, commands and results before submission, and explicitly list omitted coverage.
 

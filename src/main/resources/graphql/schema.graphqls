@@ -4,6 +4,7 @@ type Query {
 
 type Mutation {
     createBulkUpdate(input: CreateBulkUpdateInput!): CreateBulkUpdatePayload!
+    revertBulkUpdate(id: ID!): RevertBulkUpdatePayload!
 }
 
 input CreateBulkUpdateInput {
@@ -13,6 +14,11 @@ input CreateBulkUpdateInput {
 }
 
 type CreateBulkUpdatePayload {
+    bulkUpdate: BulkUpdate
+    errors: [UserError!]!
+}
+
+type RevertBulkUpdatePayload {
     bulkUpdate: BulkUpdate
     errors: [UserError!]!
 }
@@ -32,6 +38,8 @@ type BulkUpdate {
     createdAt: String!
     counts: DeviceCounts!
     devices: [BulkUpdateDevice!]!
+    reverts: BulkUpdate
+    revertedBy: BulkUpdate
 }
 
 enum BulkUpdateKind {

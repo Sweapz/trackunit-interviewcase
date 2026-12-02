@@ -2,7 +2,6 @@ package com.trackunit.devicemanagementcasechn.graphql;
 
 import com.trackunit.devicemanagementcasechn.service.BulkUpdateCreationService;
 import com.trackunit.devicemanagementcasechn.service.BulkUpdateQueryService;
-import com.trackunit.devicemanagementcasechn.service.BulkUpdateQueryService.BulkUpdateDeviceView;
 import com.trackunit.devicemanagementcasechn.service.BulkUpdateQueryService.BulkUpdateView;
 import com.trackunit.devicemanagementcasechn.service.BulkUpdateRequestValidationException;
 import org.springframework.graphql.data.method.annotation.Argument;
@@ -40,19 +39,9 @@ public class BulkUpdateCreationController {
         var operation = queries.find(accountId, operationId).orElseThrow();
         var errors = operation.devices().stream()
                 .filter(device -> device.state() == REJECTED)
-                .map(this::toDeviceError)
+                .map(UserError::forDevice)
                 .toList();
         return new CreateBulkUpdatePayload(operation, errors);
-    }
-
-    private UserError toDeviceError(BulkUpdateDeviceView device) {
-        String message = switch (device.reason()) {
-            case "DEVICE_NOT_AVAILABLE" -> "Device is not available";
-            case "MODEL_NOT_SUPPORTED" -> "Device model does not support this setting";
-            case "CONFLICTING_ACTIVE_UPDATE" -> "Device already has an active update for this setting";
-            default -> "Device update was rejected";
-        };
-        return new UserError(device.reason(), message, device.serialNumber());
     }
 
     public record CreateBulkUpdateInput(String settingKey, String value, List<String> serialNumbers) {
