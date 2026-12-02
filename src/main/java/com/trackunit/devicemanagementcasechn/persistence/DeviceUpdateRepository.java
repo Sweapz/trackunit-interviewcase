@@ -38,6 +38,32 @@ public interface DeviceUpdateRepository extends Repository<DeviceUpdateEntity, U
             @Param("serialNumbers") Collection<String> serialNumbers,
             @Param("states") Collection<DeviceUpdateState> states);
 
+    @Query("""
+            select device.serialNumber as serialNumber, device.state as state, device.acknowledgedAt as acknowledgedAt
+            from DeviceUpdateEntity device
+            where device.bulkUpdate.accountId = :accountId
+              and device.bulkUpdate.settingKey = :settingKey
+              and device.bulkUpdate.id <> :originalOperationId
+              and device.serialNumber in :serialNumbers
+              and (device.state in :activeStates or device.state in (
+                  com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SUCCEEDED,
+                  com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.TIMED_OUT
+              ))
+            """)
+    List<RevertHistoryRow> findRevertHistory(
+            @Param("accountId") String accountId, @Param("settingKey") String settingKey,
+            @Param("originalOperationId") UUID originalOperationId,
+            @Param("serialNumbers") Collection<String> serialNumbers,
+            @Param("activeStates") Collection<DeviceUpdateState> activeStates);
+
+    interface RevertHistoryRow {
+        String getSerialNumber();
+
+        DeviceUpdateState getState();
+
+        Instant getAcknowledgedAt();
+    }
+
     @Modifying
     @Query("""
             update DeviceUpdateEntity device

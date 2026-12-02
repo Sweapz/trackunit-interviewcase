@@ -148,6 +148,8 @@ Acknowledgement timestamp verification: Maven 3.10.2 `clean verify` passed using
 
 Read-only revert eligibility verification: Maven 3.10.2 `clean verify` passed using the same fallback (79 tests, 0 failures). Seven H2 cases cover the required account ID, identical results for missing and foreign operations, rejection of active originals and revert-of-revert requests, and comparison of the current reported value against the original acknowledgement's applied value. The mixed-device test verifies that ownership and model checks gate settings reads.
 
+Revert history verification: Maven 3.10.2 `clean verify` passed using the same fallback (84 tests, 0 failures). Five additional H2 cases cover active conflicts, unresolved timeouts, account and setting scope, and conservative history ordering. A competing success is treated as older only when its acknowledgement predates the original dispatch start. History-blocked devices trigger no settings read.
+
 Remaining planned coverage:
 
 - Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.
