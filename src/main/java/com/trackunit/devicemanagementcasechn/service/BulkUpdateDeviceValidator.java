@@ -1,9 +1,11 @@
 package com.trackunit.devicemanagementcasechn.service;
 
 import com.trackunit.devicecase.gateway.DeviceDirectory;
+import org.springframework.stereotype.Component;
 
 import java.util.List;
 
+@Component
 public class BulkUpdateDeviceValidator {
     private final DeviceDirectory directory;
 

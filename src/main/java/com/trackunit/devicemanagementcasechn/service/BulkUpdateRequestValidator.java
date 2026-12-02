@@ -1,9 +1,12 @@
 package com.trackunit.devicemanagementcasechn.service;
 
+import org.springframework.stereotype.Component;
+
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+@Component
 public class BulkUpdateRequestValidator {
     private static final Set<String> OPERATING_MODES = Set.of("ALWAYS_ON", "POWER_SAVE", "DEEP_SLEEP");
 

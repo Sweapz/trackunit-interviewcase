@@ -3,9 +3,11 @@ package com.trackunit.devicemanagementcasechn.service;
 import com.trackunit.devicecase.gateway.DeviceGateway;
 import com.trackunit.devicemanagementcasechn.service.BulkUpdateDeviceValidator.DeviceEligibility;
 import com.trackunit.devicemanagementcasechn.service.BulkUpdateDeviceValidator.RejectionReason;
+import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+@Service
 public class BulkUpdateSnapshotService {
     private final BulkUpdateDeviceValidator deviceValidator;
     private final DeviceGateway gateway;

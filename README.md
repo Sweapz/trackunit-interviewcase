@@ -70,7 +70,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration, simulator bean configuration, the initial Flyway schema and H2 configuration, JPA mappings and repositories for both tables, request-level validation and normalization, per-device eligibility checks, and in-memory reported-value snapshots.
+Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, and a creation service that validates requests, captures reported values, and commits the operation and device rows.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -128,13 +128,14 @@ Per-device validation verification: Maven 3.10.2 `clean verify` passed using the
 
 Snapshot verification: Maven 3.10.2 `clean verify` passed using the same fallback (43 tests, 0 failures). The new mixed-request test checks that the gateway gets exactly one settings read per eligible device, that the previous value comes from the gateway, and that a missing setting stays unknown.
 
+Creation verification: Maven 3.10.2 `clean verify` passed using the same fallback (46 tests, 0 failures). Three H2 integration tests verify committed snapshots and partial acceptance, rollback of both tables after a device insert failure, and conflict rejection for the shared device in two concurrent requests. The creation lock is local to one application instance and is held through transaction completion.
+
 Remaining planned coverage:
 
-- Reported-value snapshots and partial acceptance through operation creation.
 - Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.
 - Rejection, gateway unavailability, missing and duplicate acknowledgements, timeout and late reconciliation.
 - Revert eligibility, adjusted applied values, unknown previous values, subsequent changes, no-ops, repeated revert and active-operation rejection.
-- Concurrent conflicting requests and acknowledgement/timeout races.
+- Acknowledgement/timeout races and conflicts involving reverts.
 
 Use deterministic simulator seeds and accelerated timing where appropriate; avoid arbitrary sleeps. Record actual tests, commands and results before submission, and explicitly list omitted coverage.
 
