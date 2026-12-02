@@ -1,7 +1,9 @@
 package com.trackunit.devicemanagementcasechn.service;
 
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState;
+import org.springframework.stereotype.Component;
 
+@Component
 public class RevertCandidateEvaluator {
     public Evaluation evaluate(DeviceUpdateState state, String previousValue, String reportedValue) {
         if (state != DeviceUpdateState.SUCCEEDED) {

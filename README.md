@@ -146,6 +146,8 @@ Revert candidate verification: Maven 3.10.2 `clean verify` passed using the same
 
 Acknowledgement timestamp verification: Maven 3.10.2 `clean verify` passed using the same fallback (72 tests, 0 failures). The H2 regression test supplies an acknowledgement processing time earlier than the recorded timeout and verifies that completion and update timestamps stay at the timeout while the gateway receipt time is preserved.
 
+Read-only revert eligibility verification: Maven 3.10.2 `clean verify` passed using the same fallback (79 tests, 0 failures). Seven H2 cases cover the required account ID, identical results for missing and foreign operations, rejection of active originals and revert-of-revert requests, and comparison of the current reported value against the original acknowledgement's applied value. The mixed-device test verifies that ownership and model checks gate settings reads.
+
 Remaining planned coverage:
 
 - Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.

@@ -1,5 +1,7 @@
 package com.trackunit.devicemanagementcasechn.persistence;
 
+import java.util.Set;
+
 public enum DeviceUpdateState {
     PENDING,
     DISPATCHING,
@@ -8,5 +10,7 @@ public enum DeviceUpdateState {
     FAILED,
     TIMED_OUT,
     REJECTED,
-    SKIPPED
+    SKIPPED;
+
+    public static final Set<DeviceUpdateState> ACTIVE_STATES = Set.of(PENDING, DISPATCHING, SENT);
 }

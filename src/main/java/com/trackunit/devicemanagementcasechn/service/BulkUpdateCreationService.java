@@ -16,10 +16,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.ACTIVE_STATES;
+
 @Service
 public class BulkUpdateCreationService {
-    private static final Set<DeviceUpdateState> ACTIVE_STATES = Set.of(
-            DeviceUpdateState.PENDING, DeviceUpdateState.DISPATCHING, DeviceUpdateState.SENT);
     private static final String CONFLICTING_ACTIVE_UPDATE = "CONFLICTING_ACTIVE_UPDATE";
 
     private final BulkUpdateRequestValidator requestValidator;

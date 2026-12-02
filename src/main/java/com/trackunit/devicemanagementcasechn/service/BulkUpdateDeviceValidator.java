@@ -19,7 +19,7 @@ public class BulkUpdateDeviceValidator {
                 .toList();
     }
 
-    private DeviceEligibility validateDevice(String serial, String accountId, String settingKey) {
+    DeviceEligibility validateDevice(String serial, String accountId, String settingKey) {
         var ownedDevice = directory.findDevice(serial)
                 .filter(device -> accountId.equals(device.accountId()));
         if (ownedDevice.isEmpty()) {
