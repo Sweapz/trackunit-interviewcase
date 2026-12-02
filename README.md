@@ -20,7 +20,7 @@ On Linux/macOS:
 ./mvnw spring-boot:run
 ```
 
-Planned endpoint: `http://localhost:8080/graphql`. Send `X-Account-Id: acc_nordbyg` with each request. Authentication is assumed to have happened upstream, as specified in the case. Local runs use `jdbc:h2:file:./bulk-update`, which stores data in `bulk-update.mv.db` relative to the application's working directory. Flyway applies migrations at startup. Tests use an in-memory H2 database. Confirm GraphiQL availability and startup instructions before submission.
+GraphQL endpoint: `http://localhost:8080/graphql`. Send `X-Account-Id: acc_nordbyg` with each request. A missing or blank header produces a GraphQL error with code `ACCOUNT_ID_REQUIRED`. Authentication is assumed to have happened upstream, as specified in the case. Local runs use `jdbc:h2:file:./bulk-update`, which stores data in `bulk-update.mv.db` relative to the application's working directory. Flyway applies migrations at startup. Tests use an in-memory H2 database.
 
 The dispatch worker processes at most 50 pending devices per run (`bulk-update.dispatch.batch-size`) and waits one second after each run (`bulk-update.dispatch.delay`, default `PT1S`). Set `bulk-update.scheduling.enabled=false` to disable scheduled runs.
 
@@ -28,7 +28,9 @@ The acknowledgement timeout defaults to two minutes from dispatch start (`bulk-u
 
 ## Example GraphQL requests
 
-These are proposed examples based on the supplied schema sketch, not yet verified against an implemented endpoint. All requests use the account header above and `Content-Type: application/json` when sent over HTTP. The example serial numbers exist in the supplied CSV under `acc_nordbyg`.
+The `bulkUpdate` query is implemented and verified through MockMvc. It returns `null` for foreign, missing, or malformed IDs. The two mutation examples describe the planned API. All requests use the account header above and `Content-Type: application/json` when sent over HTTP. The example serial numbers exist in the supplied CSV under `acc_nordbyg`.
+
+The planned creation mutation:
 
 ```graphql
 mutation {
@@ -43,7 +45,7 @@ mutation {
 }
 ```
 
-Use the returned ID to poll the operation:
+Poll an existing operation using its ID:
 
 ```graphql
 query GetBulkUpdate($id: ID!) {
@@ -55,7 +57,9 @@ query GetBulkUpdate($id: ID!) {
 }
 ```
 
-Variables: `{"id":"<returned operation ID>"}`.
+Use `{"id":"<operation ID>"}` as the GraphQL variables.
+
+The planned revert mutation:
 
 ```graphql
 mutation Revert($id: ID!) {
@@ -74,7 +78,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, bulk creation, scheduled dispatch with atomic claims and acknowledgement reconciliation, and persistence of linked revert operations with per-device targets.
+Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, bulk creation, scheduled dispatch with atomic claims and acknowledgement reconciliation, persistence of linked revert operations, and the account-scoped GraphQL polling query.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -155,6 +159,8 @@ Revert persistence verification: Maven 3.10.2 `clean verify` passed using the sa
 Revert dispatch verification: Maven 3.10.2 `clean verify` passed using the same fallback (98 tests, 0 failures). Nine H2 cases verify that a claimed revert sends its stored restore target only after ownership, model, history, and current-value checks pass. An unsafe revert is marked `SKIPPED` and a failed directory or settings read is marked `FAILED`. The current-value check narrows the interval before sending. The device can still change before applying the command.
 
 Revert history lookup failure verification: Maven 3.10.2 `clean verify` passed using the same fallback (99 tests, 0 failures). The regression test injects a repository read failure after a revert is claimed and verifies that H2 records `FAILED` with `REVERT_HISTORY_LOOKUP_FAILED` before any settings read or gateway send.
+
+GraphQL query verification: Maven 3.10.2 `clean verify` passed using the same fallback (106 tests, 0 failures). Seven MockMvc cases against Flyway-managed H2 cover the required account header, account-scoped lookup, case-insensitive canonical UUIDs and shortened UUID rejection, device details, counts across all eight states, and completion with terminal failures.
 
 Remaining planned coverage:
 

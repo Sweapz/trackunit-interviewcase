@@ -1,0 +1,58 @@
+type Query {
+    bulkUpdate(id: ID!): BulkUpdate
+}
+
+type BulkUpdate {
+    id: ID!
+    kind: BulkUpdateKind!
+    status: BulkUpdateStatus!
+    settingKey: String!
+    value: String
+    createdAt: String!
+    counts: DeviceCounts!
+    devices: [BulkUpdateDevice!]!
+}
+
+enum BulkUpdateKind {
+    UPDATE
+    REVERT
+}
+
+enum BulkUpdateStatus {
+    IN_PROGRESS
+    COMPLETED
+}
+
+type BulkUpdateDevice {
+    serialNumber: String!
+    state: DeviceUpdateState!
+    requestedValue: String
+    reportedValue: String
+    previousValue: String
+    reason: String
+    updatedAt: String!
+    timedOutAt: String
+}
+
+enum DeviceUpdateState {
+    PENDING
+    DISPATCHING
+    SENT
+    SUCCEEDED
+    FAILED
+    TIMED_OUT
+    REJECTED
+    SKIPPED
+}
+
+type DeviceCounts {
+    total: Int!
+    pending: Int!
+    dispatching: Int!
+    sent: Int!
+    succeeded: Int!
+    failed: Int!
+    timedOut: Int!
+    rejected: Int!
+    skipped: Int!
+}
