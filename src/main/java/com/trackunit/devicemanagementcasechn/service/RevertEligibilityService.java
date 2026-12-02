@@ -1,6 +1,7 @@
 package com.trackunit.devicemanagementcasechn.service;
 
 import com.trackunit.devicecase.gateway.DeviceGateway;
+import com.trackunit.devicemanagementcasechn.persistence.BulkUpdateEntity;
 import com.trackunit.devicemanagementcasechn.persistence.BulkUpdateRepository;
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateEntity;
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateRepository;
@@ -9,6 +10,7 @@ import com.trackunit.devicemanagementcasechn.service.RevertCandidateEvaluator.Ev
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,6 +39,10 @@ public class RevertEligibilityService {
     }
 
     public List<DeviceDecision> evaluate(String accountId, UUID operationId) {
+        return prepare(requireOriginal(accountId, operationId)).stream().map(PreparedDevice::decision).toList();
+    }
+
+    BulkUpdateEntity requireOriginal(String accountId, UUID operationId) {
         if (accountId == null || accountId.isBlank()) {
             throw new IllegalArgumentException("Account ID is required");
         }
@@ -45,8 +51,12 @@ public class RevertEligibilityService {
         if (original.getRevertsBulkUpdateId() != null) {
             throw new IllegalArgumentException("A revert operation cannot be reverted");
         }
+        return original;
+    }
 
-        var devices = deviceUpdates.findAllByBulkUpdate_IdAndBulkUpdate_AccountId(operationId, accountId);
+    List<PreparedDevice> prepare(BulkUpdateEntity original) {
+        var devices = deviceUpdates.findAllByBulkUpdate_IdAndBulkUpdate_AccountId(
+                original.getId(), original.getAccountId());
         if (devices.stream().anyMatch(device -> ACTIVE_STATES.contains(device.getState()))) {
             throw new IllegalArgumentException("Bulk update is still in progress");
         }
@@ -55,29 +65,38 @@ public class RevertEligibilityService {
                 .map(device -> new StoredDecision(device, candidateEvaluator.evaluate(
                         device.getState(), device.getPreviousValue(), device.getReportedValue())))
                 .toList();
-        var historyBySerial = loadHistory(accountId, original.getSettingKey(), operationId, storedDecisions);
+        var candidates = storedDecisions.stream()
+                .filter(decision -> decision.evaluation().skipReason() == null)
+                .map(StoredDecision::device)
+                .toList();
+        var historyBlocks = findHistoryBlocks(original, candidates);
 
         return storedDecisions.stream()
-                .map(decision -> evaluateDevice(decision, accountId, original.getSettingKey(),
-                        historyBySerial.getOrDefault(decision.device().getSerialNumber(), List.of())))
+                .map(decision -> new PreparedDevice(decision.device(), evaluateDevice(decision, original,
+                        historyBlocks.get(decision.device().getSerialNumber()))))
                 .toList();
     }
 
-    private Map<String, List<RevertHistoryRow>> loadHistory(String accountId, String settingKey, UUID operationId,
-                                                          List<StoredDecision> storedDecisions) {
-        var candidateSerials = storedDecisions.stream()
-                .filter(decision -> decision.evaluation().skipReason() == null)
-                .map(decision -> decision.device().getSerialNumber())
-                .toList();
-        if (candidateSerials.isEmpty()) {
+    Map<String, String> findHistoryBlocks(BulkUpdateEntity original, List<DeviceUpdateEntity> candidates) {
+        if (candidates.isEmpty()) {
             return Map.of();
         }
-        return deviceUpdates.findRevertHistory(accountId, settingKey, operationId, candidateSerials, ACTIVE_STATES)
+        var candidateSerials = candidates.stream().map(DeviceUpdateEntity::getSerialNumber).toList();
+        var historyBySerial = deviceUpdates.findRevertHistory(original.getAccountId(), original.getSettingKey(),
+                        original.getId(), candidateSerials, ACTIVE_STATES)
                 .stream().collect(Collectors.groupingBy(RevertHistoryRow::getSerialNumber));
+        Map<String, String> blocks = new HashMap<>();
+        for (var candidate : candidates) {
+            String serial = candidate.getSerialNumber();
+            String reason = historySkipReason(candidate.getDispatchStartedAt(), historyBySerial.getOrDefault(serial, List.of()));
+            if (reason != null) {
+                blocks.put(serial, reason);
+            }
+        }
+        return blocks;
     }
 
-    private DeviceDecision evaluateDevice(StoredDecision storedDecision, String accountId, String settingKey,
-                                          List<RevertHistoryRow> history) {
+    private DeviceDecision evaluateDevice(StoredDecision storedDecision, BulkUpdateEntity original, String historyReason) {
         var device = storedDecision.device();
         var candidate = storedDecision.evaluation();
         String serial = device.getSerialNumber();
@@ -85,17 +104,16 @@ public class RevertEligibilityService {
             return new DeviceDecision(serial, null, candidate.skipReason().name());
         }
 
-        String historyReason = historySkipReason(device.getDispatchStartedAt(), history);
         if (historyReason != null) {
             return new DeviceDecision(serial, null, historyReason);
         }
 
-        var eligibility = deviceValidator.validateDevice(serial, accountId, settingKey);
+        var eligibility = deviceValidator.validateDevice(serial, original.getAccountId(), original.getSettingKey());
         if (!eligibility.eligible()) {
             return new DeviceDecision(serial, null, eligibility.rejectionReason().name());
         }
 
-        String currentValue = gateway.reportedSettings(serial).get(settingKey);
+        String currentValue = gateway.reportedSettings(serial).get(original.getSettingKey());
         if (currentValue == null) {
             return new DeviceDecision(serial, null, "CURRENT_VALUE_UNKNOWN");
         }
@@ -125,6 +143,9 @@ public class RevertEligibilityService {
     }
 
     private record StoredDecision(DeviceUpdateEntity device, Evaluation evaluation) {
+    }
+
+    record PreparedDevice(DeviceUpdateEntity originalDevice, DeviceDecision decision) {
     }
 
     public record DeviceDecision(String serialNumber, String restoreTarget, String skipReason) {

@@ -7,9 +7,6 @@ import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateRepository;
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState;
 import com.trackunit.devicemanagementcasechn.service.BulkUpdateSnapshotService.DeviceSnapshot;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -26,42 +23,36 @@ public class BulkUpdateCreationService {
     private final BulkUpdateSnapshotService snapshotService;
     private final BulkUpdateRepository bulkUpdates;
     private final DeviceUpdateRepository deviceUpdates;
-    private final TransactionTemplate transaction;
-    private final Object creationLock = new Object();
+    private final BulkUpdateWriteTransaction writes;
 
     public BulkUpdateCreationService(BulkUpdateRequestValidator requestValidator,
                                      BulkUpdateSnapshotService snapshotService,
                                      BulkUpdateRepository bulkUpdates, DeviceUpdateRepository deviceUpdates,
-                                     PlatformTransactionManager transactionManager) {
+                                     BulkUpdateWriteTransaction writes) {
         this.requestValidator = requestValidator;
         this.snapshotService = snapshotService;
         this.bulkUpdates = bulkUpdates;
         this.deviceUpdates = deviceUpdates;
-        this.transaction = new TransactionTemplate(transactionManager);
-        this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.writes = writes;
     }
 
     public UUID create(String accountId, String settingKey, String value, List<String> serialNumbers) {
         var request = requestValidator.validate(accountId, settingKey, value, serialNumbers);
         var snapshots = snapshotService.capture(request);
-        UUID operationId = UUID.randomUUID();
-
-        synchronized (creationLock) {
-            // Hold the lock through commit so the next creation sees these rows.
-            transaction.executeWithoutResult(status -> persist(operationId, request, snapshots));
-        }
-        return operationId;
+        return writes.execute(() -> persist(request, snapshots));
     }
 
-    private void persist(UUID operationId, NormalizedBulkUpdateRequest request, List<DeviceSnapshot> snapshots) {
+    private UUID persist(NormalizedBulkUpdateRequest request, List<DeviceSnapshot> snapshots) {
         Set<String> conflictingSerials = findConflictingSerials(request, snapshots);
         Instant createdAt = Instant.now();
+        UUID operationId = UUID.randomUUID();
         var operation = bulkUpdates.save(new BulkUpdateEntity(operationId, request.accountId(),
                 request.settingKey(), request.value(), createdAt, null));
         var devices = snapshots.stream()
                 .map(snapshot -> createDeviceRow(operation, snapshot, conflictingSerials))
                 .toList();
         deviceUpdates.saveAll(devices);
+        return operationId;
     }
 
     private Set<String> findConflictingSerials(NormalizedBulkUpdateRequest request, List<DeviceSnapshot> snapshots) {

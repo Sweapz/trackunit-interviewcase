@@ -74,7 +74,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, a creation service that validates requests and commits operation and device rows, and scheduled dispatch with atomic claims, timeouts, and acknowledgement reconciliation.
+Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, bulk creation, scheduled dispatch with atomic claims and acknowledgement reconciliation, and persistence of linked revert operations with per-device targets.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -150,11 +150,12 @@ Read-only revert eligibility verification: Maven 3.10.2 `clean verify` passed us
 
 Revert history verification: Maven 3.10.2 `clean verify` passed using the same fallback (84 tests, 0 failures). Five additional H2 cases cover active conflicts, unresolved timeouts, account and setting scope, and conservative history ordering. A competing success is treated as older only when its acknowledgement predates the original dispatch start. History-blocked devices trigger no settings read.
 
+Revert persistence verification: Maven 3.10.2 `clean verify` passed using the same fallback (89 tests, 0 failures). Five H2 cases cover per-device targets, skipped rows, conflicts and completed updates detected at write time, concurrent duplicate requests, and a repeat request after a late acknowledgement. Creation and revert share one application-instance lock through commit. The live settings check occurs before the write transaction, so the value can still change before dispatch.
+
 Remaining planned coverage:
 
 - Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.
-- Revert eligibility, adjusted applied values, unknown previous values, subsequent changes, no-ops, repeated revert and active-operation rejection.
-- Conflicts involving reverts.
+- Dispatch-time revert revalidation and end-to-end revert through GraphQL.
 
 Use deterministic simulator seeds and accelerated timing where appropriate; avoid arbitrary sleeps. Record actual tests, commands and results before submission, and explicitly list omitted coverage.
 
