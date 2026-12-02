@@ -1,5 +1,6 @@
 package com.trackunit.devicemanagementcasechn.persistence;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +18,13 @@ public interface DeviceUpdateRepository extends Repository<DeviceUpdateEntity, U
     <S extends DeviceUpdateEntity> List<S> saveAll(Iterable<S> devices);
 
     List<DeviceUpdateEntity> findAllByBulkUpdate_IdAndBulkUpdate_AccountId(UUID bulkUpdateId, String accountId);
+
+    @Query("""
+            select device.id from DeviceUpdateEntity device
+            where device.state = :state
+            order by device.createdAt, device.id
+            """)
+    List<UUID> findIdsByState(@Param("state") DeviceUpdateState state, Pageable page);
 
     @Query("""
             select distinct device.serialNumber from DeviceUpdateEntity device

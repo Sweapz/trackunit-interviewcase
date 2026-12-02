@@ -28,7 +28,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.when;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:bulk-update-creation-test")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:bulk-update-creation-test",
+        "bulk-update.scheduling.enabled=false"
+})
 class BulkUpdateCreationServiceTest {
     private static final String SETTING_KEY = "operatingMode";
 

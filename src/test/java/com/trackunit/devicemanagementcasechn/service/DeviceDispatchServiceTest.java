@@ -36,7 +36,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:bulk-update-dispatch-test")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:bulk-update-dispatch-test",
+        "bulk-update.scheduling.enabled=false"
+})
 class DeviceDispatchServiceTest {
     private static final String ACCOUNT_ID = "acc_nordbyg";
     private static final String SETTING_KEY = "reportingIntervalSeconds";

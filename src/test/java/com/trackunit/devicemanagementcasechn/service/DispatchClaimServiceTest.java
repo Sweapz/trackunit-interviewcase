@@ -22,7 +22,10 @@ import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateStat
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.PENDING;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:bulk-update-test")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:bulk-update-test",
+        "bulk-update.scheduling.enabled=false"
+})
 class DispatchClaimServiceTest {
     private static final String ACCOUNT_ID = "acc_nordbyg";
     private static final Instant CREATED_AT = Instant.EPOCH;

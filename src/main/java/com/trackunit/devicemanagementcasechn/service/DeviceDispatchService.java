@@ -4,6 +4,7 @@ import com.trackunit.devicecase.gateway.AckStatus;
 import com.trackunit.devicecase.gateway.DeviceAck;
 import com.trackunit.devicecase.gateway.DeviceDirectory;
 import com.trackunit.devicecase.gateway.DeviceGateway;
+import com.trackunit.devicecase.gateway.DeviceInfo;
 import com.trackunit.devicecase.gateway.GatewayUnavailableException;
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateEntity;
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateRepository;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.DISPATCHING;
@@ -60,7 +62,17 @@ public class DeviceDispatchService {
 
         var device = loadClaim(deviceUpdateId);
         var operation = device.getBulkUpdate();
-        boolean stillOwned = directory.findDevice(device.getSerialNumber())
+        String serialNumber = device.getSerialNumber();
+        Optional<DeviceInfo> directoryResult;
+        try {
+            directoryResult = directory.findDevice(serialNumber);
+        } catch (RuntimeException failure) {
+            log.warn("Directory lookup failed for device update {} ({})", deviceUpdateId, failure.getClass().getSimpleName());
+            recordDispatchFailure(deviceUpdateId, "DEVICE_DIRECTORY_LOOKUP_FAILED");
+            return;
+        }
+
+        boolean stillOwned = directoryResult
                 .filter(info -> operation.getAccountId().equals(info.accountId()))
                 .isPresent();
         if (!stillOwned) {
@@ -72,7 +84,7 @@ public class DeviceDispatchService {
         synchronized (acknowledgementLock) {
             String commandId;
             try {
-                commandId = gateway.send(device.getSerialNumber(), operation.getSettingKey(), device.getRequestedValue());
+                commandId = gateway.send(serialNumber, operation.getSettingKey(), device.getRequestedValue());
             } catch (GatewayUnavailableException failure) {
                 recordDispatchFailure(deviceUpdateId, "GATEWAY_UNAVAILABLE");
                 return;
