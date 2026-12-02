@@ -41,4 +41,6 @@ Explain the important new concepts in this revision in plain language. Where use
 List tests or checks actually executed and results, plus important missing coverage. Distinguish static inspection from runtime verification.
 
 ### 5. Recommendation
-Recommend proceeding, proceeding with minor follow-up, or fixing material findings first. This is a recommendation, not approval on the developer's behalf. Optionally include one or two interview-style questions about the revision to help the developer verify their understanding.
+Recommend proceeding, proceeding with minor follow-up, or fixing material findings first. This is a recommendation, not approval on the developer's behalf. Optionally include one or two interview-style questions about the revision to help the developer verify their understanding. 
+
+Include a suggested commit message for the changes.

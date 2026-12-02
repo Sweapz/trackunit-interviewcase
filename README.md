@@ -20,7 +20,7 @@ On Linux/macOS:
 ./mvnw spring-boot:run
 ```
 
-Planned endpoint: `http://localhost:8080/graphql`. Send `X-Account-Id: acc_nordbyg` with each request. Authentication is assumed to have happened upstream, as specified in the case. Planned local persistence is file-backed H2; migrations will be managed by Flyway. Confirm the final database path, configuration, GraphiQL availability and startup instructions before submission.
+Planned endpoint: `http://localhost:8080/graphql`. Send `X-Account-Id: acc_nordbyg` with each request. Authentication is assumed to have happened upstream, as specified in the case. Local runs use `jdbc:h2:file:./bulk-update`, which stores data in `bulk-update.mv.db` relative to the application's working directory. Flyway applies migrations at startup. Tests use an in-memory H2 database. Confirm GraphiQL availability and startup instructions before submission.
 
 ## Example GraphQL requests
 
@@ -70,7 +70,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration and simulator bean configuration. The initial Spring Boot project build and startup were verified before simulator integration; reverify the integrated application.
+Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration, simulator bean configuration, and the initial Flyway schema and H2 configuration.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -78,7 +78,7 @@ The provided simulator remains unchanged. No frontend is required.
 
 ## Data model
 
-Planned relational model (see DESIGN.md for details):
+Initial Flyway schema (see DESIGN.md for details):
 
 - `bulk_update`: operation ID, account, setting key, requested value (nullable for reverts), creation timestamp and optional reference to the original operation.
 - `device_update`: parent operation, serial number, previous/requested/reported values, command ID, state, reason, dispatch and completion timestamps, timeout timestamp and optimistic locking version.
@@ -119,6 +119,8 @@ Planned scope cuts to confirm against the final implementation: no automatic ret
 - Checking a value before sending a revert cannot guarantee that it remains unchanged until the device applies the command.
 
 ## Testing: what I tested and why
+
+Persistence verification: Maven 3.10.2 `clean verify` passed on Java 21 in a temporary project copy using cached dependencies (1 test, 0 failures). The Windows wrapper failed to start Maven in the agent environment, so the cached distribution was invoked directly. The Spring Boot test applied the Flyway migration to in-memory H2, inserted two pending devices with null command IDs, and verified that H2 rejects a duplicate serial within the same operation.
 
 No business tests have been executed yet. Planned coverage:
 
