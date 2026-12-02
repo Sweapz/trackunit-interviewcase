@@ -1,0 +1,156 @@
+# Trackunit – Bulk device configuration
+
+> Working draft: the design below is agreed or proposed, but the business functionality is not yet implemented. Update this document against the final code and test results before submission.
+
+## How to run it (and tests)
+
+Prerequisites: Java 21 and the included Maven Wrapper. Spring Boot 3.5.8, Spring for GraphQL, Spring Data JPA, H2 and Flyway.
+
+On Windows:
+
+```powershell
+.\mvnw.cmd clean verify
+.\mvnw.cmd spring-boot:run
+```
+
+On Linux/macOS:
+
+```bash
+./mvnw clean verify
+./mvnw spring-boot:run
+```
+
+Planned endpoint: `http://localhost:8080/graphql`. Send `X-Account-Id: acc_nordbyg` with each request. Authentication is assumed to have happened upstream, as specified in the case. Planned local persistence is file-backed H2; migrations will be managed by Flyway. Confirm the final database path, configuration, GraphiQL availability and startup instructions before submission.
+
+## Example GraphQL requests
+
+These are proposed examples based on the supplied schema sketch, not yet verified against an implemented endpoint. All requests use the account header above and `Content-Type: application/json` when sent over HTTP. The example serial numbers exist in the supplied CSV under `acc_nordbyg`.
+
+```graphql
+mutation {
+  createBulkUpdate(input: {
+    settingKey: "operatingMode"
+    value: "POWER_SAVE"
+    serialNumbers: ["3456281", "3458520", "3416459"]
+  }) {
+    bulkUpdate { id status counts { total pending succeeded failed timedOut rejected } }
+    errors { code message serialNumber }
+  }
+}
+```
+
+Use the returned ID to poll the operation:
+
+```graphql
+query GetBulkUpdate($id: ID!) {
+  bulkUpdate(id: $id) {
+    id kind status settingKey value
+    counts { total pending dispatching sent succeeded failed timedOut rejected skipped }
+    devices { serialNumber state previousValue requestedValue reportedValue reason updatedAt timedOutAt }
+  }
+}
+```
+
+Variables: `{"id":"<returned operation ID>"}`.
+
+```graphql
+mutation Revert($id: ID!) {
+  revertBulkUpdate(id: $id) {
+    bulkUpdate {
+      id status kind
+      reverts { id }
+      devices { serialNumber state requestedValue reason }
+    }
+    errors { code message serialNumber }
+  }
+}
+```
+
+Use the original operation ID after it has completed. Poll the returned revert ID in the same way. Update examples to match the final schema and verify them manually.
+
+## What I built
+
+Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration and simulator bean configuration. The initial Spring Boot project build and startup were verified before simulator integration; reverify the integrated application.
+
+Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
+
+The provided simulator remains unchanged. No frontend is required.
+
+## Data model
+
+Planned relational model (see DESIGN.md for details):
+
+- `bulk_update`: operation ID, account, setting key, requested value (nullable for reverts), creation timestamp and optional reference to the original operation.
+- `device_update`: parent operation, serial number, previous/requested/reported values, command ID, state, reason, dispatch and completion timestamps, timeout timestamp and optimistic locking version.
+
+Each device has its own requested value because a revert can restore different values across the fleet. Aggregate counts and status are derived from device records. Device metadata is obtained from the supplied directory, not duplicated in a local fleet table.
+
+## States and transitions
+
+Proposed device states: `PENDING`, `DISPATCHING`, `SENT`, `SUCCEEDED`, `FAILED`, `TIMED_OUT`, `REJECTED`, `SKIPPED`.
+
+Normal flow: PENDING → DISPATCHING → SENT → SUCCEEDED / FAILED / TIMED_OUT. Validation failures become REJECTED; ineligible revert devices become SKIPPED. Dispatch failures become FAILED when known not to have been sent. Late acknowledgements reconcile TIMED_OUT to SUCCEEDED or FAILED. Duplicate acknowledgements do not change the result.
+
+The parent operation is IN_PROGRESS while any device is pending, dispatching or sent; otherwise it is COMPLETED. Completion does not imply success. Late acknowledgements can change counts without reopening the operation.
+
+## Decisions I made and why
+
+- **Layered monolith:** a thin GraphQL layer, business services, persistence and the supplied gateway/directory. This keeps the solution manageable within the timebox.
+- **Persist before dispatch:** return an operation ID after committing the request, then process independently. DISPATCHING distinguishes unattempted work from uncertain dispatch outcomes; it does not eliminate the external-call crash window.
+- **Partial acceptance:** invalid setting/value rejects the request; invalid individual devices are rejected without blocking valid devices. Deduplicate serial numbers. Do not disclose another account's ownership or settings.
+- **Request-time snapshots:** capture last reported values when the operation is created, so the fleet manager can see the baseline immediately. I would clarify with customers whether revert should restore the submission-time baseline or undo the exact dispatch-time change. The snapshot can be stale and is not proof of the physical device state.
+- **Timeouts and retries:** configurable timeout, default two minutes. No automatic retries in the MVP. GatewayUnavailableException is documented as safe to retry, unlike an ambiguous device timeout.
+- **Late acknowledgements:** reconcile TIMED_OUT to SUCCEEDED or FAILED and retain the original timeout timestamp. Completed counts may change. I chose this for simplicity and eventual accuracy; in production I would ask users whether they prefer eventual outcomes or fixed deadline reports. Existing revert operations are not expanded automatically.
+- **Overlapping operations:** first accepted active update wins for a device/setting combination. Reject conflicting devices in the later request only; other devices/settings can proceed. Apply this to reverts too. Conflict checking must be concurrency-safe.
+- **Revert:** create a new operation. Only confirmed changes with known previous values are eligible. Compare current reported value with the actually applied value, not the requested value, and check for known later changes. Skip uncertain outcomes and no-ops. Reject a revert of an active operation or of another revert; repeated requests return the existing revert.
+- **Account isolation:** scope all operations, queries and reverts by the supplied account header and validate ownership through the directory.
+- **Schema:** retain the sketch's three operations and fill in states and counts; propose exposing timedOutAt. Record actual schema changes here after implementation.
+
+## What I cut, and why
+
+Planned scope cuts to confirm against the final implementation: no automatic retries, external message broker, frontend, GraphQL subscriptions, distributed workers or comprehensive crash recovery. Polling is sufficient for progress. These cuts prioritise the core workflow, safe handling of known outcomes and meaningful tests within four hours.
+
+## Things that surprised me
+
+- The gateway returns a command ID only after sending, so a fast acknowledgement can race with database persistence.
+- A device can acknowledge an applied value different from the requested value (GW200 reporting interval adjustment).
+- A timeout is an unknown outcome, not proof that the command failed.
+- A setting can change away and back to the same value (ABA), making value equality insufficient to establish unchanged history.
+- Checking a value before sending a revert cannot guarantee that it remains unchanged until the device applies the command.
+
+## Testing: what I tested and why
+
+No business tests have been executed yet. Planned coverage:
+
+- Setting/model/range validation, partial acceptance, deduplication and account isolation.
+- Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.
+- Rejection, gateway unavailability, missing and duplicate acknowledgements, timeout and late reconciliation.
+- Revert eligibility, adjusted applied values, unknown previous values, subsequent changes, no-ops, repeated revert and active-operation rejection.
+- Concurrent conflicting requests and acknowledgement/timeout races.
+
+Use deterministic simulator seeds and accelerated timing where appropriate; avoid arbitrary sleeps. Record actual tests, commands and results before submission, and explicitly list omitted coverage.
+
+## How I used AI
+
+I used ChatGPT to help configure the Java/Spring Boot project, discuss architecture, challenge assumptions and draft README.md, DESIGN.md and AGENTS.md. I made the decisions on persistence order, request-time snapshots, conflict rejection and late acknowledgement reconciliation through discussion. I intend to use Codex for incremental implementation, reviewing changes and running tests after each milestone.
+
+I deliberately separated AI-assisted implementation and code review into two independent agent contexts. The implementation agent worked in small, focused revisions, while the reviewing agent independently assessed the changes for correctness, architectural consistency and potential improvements.
+
+Beyond accelerating development, I used this approach to refresh my Java knowledge and strengthen my understanding of the Spring ecosystem. The reviewing agent was instructed to explain relevant Java and Spring concepts, drawing parallels to my existing experience with C# and .NET where appropriate.
+
+I retained ownership of architectural decisions, implementation scope and approval of changes throughout the process.
+
+TODO: record actual Codex prompts/tasks, generated changes, corrections, rejected suggestions and verification. Do not claim review or testing that has not happened.
+
+## If this went to production: what I'd do next
+
+- Device-side revisions and conditional application of commands to prevent ABA and check-to-apply races; last reported values alone cannot guarantee safe revert.
+- Caller-generated command IDs, gateway idempotency, durable acknowledgement ingestion and transactional outbox/recovery. An outbox alone does not ensure exactly-once hardware effects.
+- Command expiry or cancellation, ordering guarantees and safe retry policies; a timed-out command may still arrive after a later operation.
+- Clarify snapshot semantics and late acknowledgement reporting with customers.
+- Production database, bounded workers, batching, backpressure, pagination, monitoring and load testing for the fleet scale; stronger authentication/authorisation and audit logging.
+- Reconcile uncertain dispatch outcomes and pending work after restart. The in-process simulator is not durable hardware infrastructure.
+
+## Time spent
+
+TODO: enter actual time spent on setup, design, implementation, testing and documentation, including AI-assisted work as appropriate. Do not substitute estimates for actual time. The case timebox is four hours; document any work omitted to stay within it.
