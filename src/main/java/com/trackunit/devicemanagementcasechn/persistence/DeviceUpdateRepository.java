@@ -74,8 +74,8 @@ public interface DeviceUpdateRepository extends Repository<DeviceUpdateEntity, U
                    device.reportedValue = :reportedValue,
                    device.reason = :reason,
                    device.acknowledgedAt = :acknowledgedAt,
-                   device.completedAt = :now,
-                   device.updatedAt = :now,
+                   device.completedAt = case when device.timedOutAt > :now then device.timedOutAt else :now end,
+                   device.updatedAt = case when device.timedOutAt > :now then device.timedOutAt else :now end,
                    device.version = device.version + 1
              where device.commandId = :commandId
                and device.serialNumber = :serialNumber

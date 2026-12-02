@@ -142,6 +142,10 @@ Scheduled dispatch verification: Maven 3.10.2 `clean verify` passed using the sa
 
 Timeout verification: Maven 3.10.2 `clean verify` passed using the same fallback (59 tests, 0 failures). H2 tests cover the scheduled sweep, both timeout/acknowledgement update orders, a concurrent race, late success and rejection, and duplicate delivery. Late reconciliation preserves `timed_out_at`. A timeout releases the active conflict restriction, and a delayed command can still apply on the device after a later update starts.
 
+Revert candidate verification: Maven 3.10.2 `clean verify` passed using the same fallback (71 tests, 0 failures). The 12 new unit cases cover all original device states, missing previous or applied values, no-op changes, and use of the original previous value as the restore target after a confirmed change.
+
+Acknowledgement timestamp verification: Maven 3.10.2 `clean verify` passed using the same fallback (72 tests, 0 failures). The H2 regression test supplies an acknowledgement processing time earlier than the recorded timeout and verifies that completion and update timestamps stay at the timeout while the gateway receipt time is preserved.
+
 Remaining planned coverage:
 
 - Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.

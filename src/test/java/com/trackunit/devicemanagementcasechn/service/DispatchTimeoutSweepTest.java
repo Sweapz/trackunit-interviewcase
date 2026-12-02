@@ -13,6 +13,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockReset;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -49,6 +51,9 @@ class DispatchTimeoutSweepTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     // Keep the listener registration made during startup available to each test.
     @MockitoBean(reset = MockReset.NONE)
@@ -117,6 +122,26 @@ class DispatchTimeoutSweepTest {
         assertThat(rejected.getReportedValue()).isNull();
         assertThat(rejected.getTimedOutAt()).isEqualTo(rejectionTimeout);
         assertThat(rejected.getVersion()).isEqualTo(2L);
+    }
+
+    @Test
+    void lateAcknowledgementKeepsCompletionAtOrAfterTheTimeout() {
+        String serial = "earlier-processing-time";
+        UUID operationId = insertOverdueDevice(serial);
+        timeoutSweep.sweep();
+        Instant timedOutAt = loadDevice(operationId).getTimedOutAt();
+        Instant processingTime = timedOutAt.minusSeconds(1);
+        Instant receiptTime = processingTime.minusSeconds(1);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> deviceUpdates.acknowledgeDevice(
+                "command-" + serial, serial, SETTING_KEY, SUCCEEDED, "60", null, receiptTime, processingTime));
+
+        var completed = loadDevice(operationId);
+        assertThat(completed.getState()).isEqualTo(SUCCEEDED);
+        assertThat(completed.getTimedOutAt()).isEqualTo(timedOutAt);
+        assertThat(completed.getCompletedAt()).isEqualTo(timedOutAt);
+        assertThat(completed.getUpdatedAt()).isEqualTo(timedOutAt);
+        assertThat(completed.getAcknowledgedAt()).isEqualTo(receiptTime);
     }
 
     @Test
