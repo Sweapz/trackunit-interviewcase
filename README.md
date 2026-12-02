@@ -70,7 +70,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration, simulator bean configuration, the initial Flyway schema and H2 configuration, and JPA mappings for both tables.
+Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration, simulator bean configuration, the initial Flyway schema and H2 configuration, and JPA mappings and repositories for both tables.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -120,7 +120,7 @@ Planned scope cuts to confirm against the final implementation: no automatic ret
 
 ## Testing: what I tested and why
 
-Persistence verification: Maven 3.10.2 `clean verify` passed on Java 21 in a temporary project copy using cached dependencies (2 tests, 0 failures). The Windows wrapper failed to start Maven in the agent environment, so the cached distribution was invoked directly. Spring Boot applied the Flyway migration to in-memory H2 and Hibernate validated the JPA mappings. One test checks that pending devices can share null command IDs and that duplicate serials within an operation are rejected. The other persists and reloads an operation and pending device through JPA, checking the lazy parent link, string state, timestamps, nullable values, and initial version.
+Persistence verification: Maven 3.10.2 `clean verify` passed on Java 21 in a temporary project copy using cached dependencies (3 tests, 0 failures). The Windows wrapper failed to start Maven in the agent environment, so the cached distribution was invoked directly. Spring Boot applied the Flyway migration to in-memory H2 and Hibernate validated the JPA mappings. The tests cover the unique serial constraint within an operation, the JPA round-trip, and repository writes and account-scoped reads. The repository test confirms the owning account can load the operation and both device rows, and a different account gets empty results from both repositories.
 
 No business tests have been executed yet. Planned coverage:
 

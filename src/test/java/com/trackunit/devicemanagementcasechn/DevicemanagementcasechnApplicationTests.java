@@ -1,7 +1,9 @@
 package com.trackunit.devicemanagementcasechn;
 
 import com.trackunit.devicemanagementcasechn.persistence.BulkUpdateEntity;
+import com.trackunit.devicemanagementcasechn.persistence.BulkUpdateRepository;
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateEntity;
+import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateRepository;
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -13,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +29,12 @@ class DevicemanagementcasechnApplicationTests {
 
     @PersistenceContext
     private EntityManager entityManager;
+
+    @Autowired
+    private BulkUpdateRepository bulkUpdates;
+
+    @Autowired
+    private DeviceUpdateRepository deviceUpdates;
 
     @Test
     @Transactional
@@ -85,6 +94,33 @@ class DevicemanagementcasechnApplicationTests {
         assertThat(persistedDevice.getVersion()).isZero();
         assertThat(jdbc.queryForObject("SELECT state FROM device_update WHERE id = ?", String.class, deviceUpdateId))
                 .isEqualTo("PENDING");
+    }
+
+    @Test
+    @Transactional
+    void repositoriesSaveRowsAndScopeReadsToTheOwningAccount() {
+        UUID operationId = UUID.randomUUID();
+        String ownerAccountId = "acc_nordbyg";
+        String otherAccountId = "acc_other";
+        Instant createdAt = Instant.parse("2026-01-15T10:30:00Z");
+        var savedOperation = bulkUpdates.save(new BulkUpdateEntity(
+                operationId, ownerAccountId, "operatingMode", "POWER_SAVE", createdAt, null));
+        deviceUpdates.saveAll(List.of(
+                new DeviceUpdateEntity(UUID.randomUUID(), savedOperation, "3456281", null,
+                        "POWER_SAVE", DeviceUpdateState.PENDING, null, createdAt),
+                new DeviceUpdateEntity(UUID.randomUUID(), savedOperation, "3458520", null,
+                        "POWER_SAVE", DeviceUpdateState.PENDING, null, createdAt)));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(bulkUpdates.findByIdAndAccountId(operationId, ownerAccountId))
+                .map(BulkUpdateEntity::getId).contains(operationId);
+        assertThat(deviceUpdates.findAllByBulkUpdate_IdAndBulkUpdate_AccountId(operationId, ownerAccountId))
+                .extracting(DeviceUpdateEntity::getSerialNumber)
+                .containsExactlyInAnyOrder("3456281", "3458520");
+
+        assertThat(bulkUpdates.findByIdAndAccountId(operationId, otherAccountId)).isEmpty();
+        assertThat(deviceUpdates.findAllByBulkUpdate_IdAndBulkUpdate_AccountId(operationId, otherAccountId)).isEmpty();
     }
 
     private void insertPendingDevice(UUID operationId, String serialNumber) {
