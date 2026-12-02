@@ -70,7 +70,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration, simulator bean configuration, the initial Flyway schema and H2 configuration, JPA mappings and repositories for both tables, request-level validation and normalization, and per-device ownership and model eligibility checks.
+Completed so far: Java 21 / Spring Boot 3 project setup, Maven configuration, starter kit integration, simulator bean configuration, the initial Flyway schema and H2 configuration, JPA mappings and repositories for both tables, request-level validation and normalization, per-device eligibility checks, and in-memory reported-value snapshots.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -125,6 +125,8 @@ Persistence verification: Maven 3.10.2 `clean verify` passed on Java 21 in a tem
 Request validation verification: Maven 3.10.2 `clean verify` passed using the same fallback (32 tests, 0 failures). The 29 validator cases cover required inputs, setting keys, numeric boundaries and normalization, invalid values, and serial deduplication in input order.
 
 Per-device validation verification: Maven 3.10.2 `clean verify` passed using the same fallback (42 tests, 0 failures). The 10 new cases cover all nine setting/model combinations and a mixed request with eligible, incompatible, unknown, and foreign devices. The mixed request test checks that foreign and unknown devices receive the same reason and that the foreign device's model is never read.
+
+Snapshot verification: Maven 3.10.2 `clean verify` passed using the same fallback (43 tests, 0 failures). The new mixed-request test checks that the gateway gets exactly one settings read per eligible device, that the previous value comes from the gateway, and that a missing setting stays unknown.
 
 Remaining planned coverage:
 
