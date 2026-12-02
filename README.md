@@ -170,9 +170,7 @@ GraphQL creation verification: Maven 3.10.2 `clean verify` passed using the same
 
 GraphQL revert verification: Maven 3.10.2 `clean verify` passed using the same fallback (119 tests, 0 failures). Four additional MockMvc cases cover per-device targets and skip errors, repeat requests preserving the same operation and device rows after the original outcome changes, request errors with no writes, and account-scoped operation links.
 
-Remaining planned coverage:
-
-- A full GraphQL workflow with scheduling enabled, from creation through simulator acknowledgement, revert, and final status.
+Scheduled GraphQL workflow verification: Maven 3.10.2 `clean verify` passed using the same fallback (120 tests, 0 failures). The end-to-end MockMvc test uses Flyway-managed H2 and the real simulator with a fixed seed, accelerated timing, and random failures disabled. It creates an update, polls through the simulator acknowledgement, requests a revert, and verifies both completed operations, their links, and the restored simulator value.
 
 Use deterministic simulator seeds and accelerated timing where appropriate; avoid arbitrary sleeps. Record actual tests, commands and results before submission, and explicitly list omitted coverage.
 
