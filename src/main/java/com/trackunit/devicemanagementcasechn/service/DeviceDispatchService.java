@@ -24,7 +24,6 @@ import java.util.UUID;
 
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.DISPATCHING;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.FAILED;
-import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SENT;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SUCCEEDED;
 
 @Service
@@ -116,19 +115,13 @@ public class DeviceDispatchService {
     private void onAcknowledgement(DeviceAck ack) {
         synchronized (acknowledgementLock) {
             try {
-                transaction.executeWithoutResult(status ->
-                        deviceUpdates.findByCommandIdAndSerialNumberAndBulkUpdate_SettingKeyAndState(
-                                        ack.commandId(), ack.serialNumber(), ack.settingKey(), SENT)
-                                .ifPresent(device -> applyAcknowledgement(device, ack)));
+                boolean applied = ack.status() == AckStatus.APPLIED;
+                transaction.executeWithoutResult(status -> deviceUpdates.acknowledgeDevice(
+                        ack.commandId(), ack.serialNumber(), ack.settingKey(), applied ? SUCCEEDED : FAILED,
+                        applied ? ack.reportedValue() : null, applied ? null : ack.reason(), ack.receivedAt(), Instant.now()));
             } catch (RuntimeException failure) {
                 log.error("Could not persist device acknowledgement ({})", failure.getClass().getSimpleName());
             }
         }
-    }
-
-    private void applyAcknowledgement(DeviceUpdateEntity device, DeviceAck ack) {
-        boolean applied = ack.status() == AckStatus.APPLIED;
-        device.recordAcknowledgement(applied ? SUCCEEDED : FAILED,
-                applied ? ack.reportedValue() : null, applied ? null : ack.reason(), ack.receivedAt(), Instant.now());
     }
 }

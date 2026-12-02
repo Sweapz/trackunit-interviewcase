@@ -53,6 +53,42 @@ public interface DeviceUpdateRepository extends Repository<DeviceUpdateEntity, U
     @EntityGraph(attributePaths = "bulkUpdate")
     Optional<DeviceUpdateEntity> findByIdAndState(UUID id, DeviceUpdateState state);
 
-    Optional<DeviceUpdateEntity> findByCommandIdAndSerialNumberAndBulkUpdate_SettingKeyAndState(
-            String commandId, String serialNumber, String settingKey, DeviceUpdateState state);
+    @Modifying
+    @Query("""
+            update DeviceUpdateEntity device
+               set device.state = com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.TIMED_OUT,
+                   device.reason = 'ACK_TIMEOUT',
+                   device.timedOutAt = :now,
+                   device.completedAt = :now,
+                   device.updatedAt = :now,
+                   device.version = device.version + 1
+             where device.state = com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SENT
+               and device.dispatchStartedAt <= :deadline
+            """)
+    void timeOutSentDevices(@Param("deadline") Instant deadline, @Param("now") Instant now);
+
+    @Modifying
+    @Query("""
+            update DeviceUpdateEntity device
+               set device.state = :outcome,
+                   device.reportedValue = :reportedValue,
+                   device.reason = :reason,
+                   device.acknowledgedAt = :acknowledgedAt,
+                   device.completedAt = :now,
+                   device.updatedAt = :now,
+                   device.version = device.version + 1
+             where device.commandId = :commandId
+               and device.serialNumber = :serialNumber
+               and device.bulkUpdate.id in (
+                   select operation.id from BulkUpdateEntity operation where operation.settingKey = :settingKey
+               )
+               and device.state in (
+                   com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SENT,
+                   com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.TIMED_OUT
+               )
+            """)
+    void acknowledgeDevice(@Param("commandId") String commandId, @Param("serialNumber") String serialNumber,
+                           @Param("settingKey") String settingKey, @Param("outcome") DeviceUpdateState outcome,
+                           @Param("reportedValue") String reportedValue, @Param("reason") String reason,
+                           @Param("acknowledgedAt") Instant acknowledgedAt, @Param("now") Instant now);
 }

@@ -104,16 +104,6 @@ public class DeviceUpdateEntity {
         this.state = DeviceUpdateState.FAILED;
     }
 
-    public void recordAcknowledgement(DeviceUpdateState outcome, String reportedValue, String reason,
-                                      Instant acknowledgedAt, Instant completedAt) {
-        this.state = outcome;
-        this.reportedValue = reportedValue;
-        this.reason = reason;
-        this.acknowledgedAt = acknowledgedAt;
-        this.completedAt = completedAt;
-        this.updatedAt = completedAt;
-    }
-
     public UUID getId() {
         return id;
     }

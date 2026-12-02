@@ -24,6 +24,8 @@ Planned endpoint: `http://localhost:8080/graphql`. Send `X-Account-Id: acc_nordb
 
 The dispatch worker processes at most 50 pending devices per run (`bulk-update.dispatch.batch-size`) and waits one second after each run (`bulk-update.dispatch.delay`, default `PT1S`). Set `bulk-update.scheduling.enabled=false` to disable scheduled runs.
 
+The acknowledgement timeout defaults to two minutes from dispatch start (`bulk-update.dispatch.timeout`, default `PT2M`). The timeout sweep waits one second after each run (`bulk-update.dispatch.timeout-sweep-delay`, default `PT1S`).
+
 ## Example GraphQL requests
 
 These are proposed examples based on the supplied schema sketch, not yet verified against an implemented endpoint. All requests use the account header above and `Content-Type: application/json` when sent over HTTP. The example serial numbers exist in the supplied CSV under `acc_nordbyg`.
@@ -72,7 +74,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, a creation service that validates requests and commits operation and device rows, and scheduled dispatch with atomic claims and acknowledgement correlation.
+Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, a creation service that validates requests and commits operation and device rows, and scheduled dispatch with atomic claims, timeouts, and acknowledgement reconciliation.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -138,12 +140,13 @@ Single-device dispatch verification: Maven 3.10.2 `clean verify` passed using th
 
 Scheduled dispatch verification: Maven 3.10.2 `clean verify` passed using the same fallback (55 tests, 0 failures). Two H2 integration tests cover the batch limit, oldest-first order with a UUID tie-breaker, skipping claimed rows, and automatic pickup of a committed pending row. The batch test verifies that a directory exception records `FAILED` with `DEVICE_DIRECTORY_LOOKUP_FAILED`, skips the gateway send for that row, and continues processing the batch.
 
+Timeout verification: Maven 3.10.2 `clean verify` passed using the same fallback (59 tests, 0 failures). H2 tests cover the scheduled sweep, both timeout/acknowledgement update orders, a concurrent race, late success and rejection, and duplicate delivery. Late reconciliation preserves `timed_out_at`. A timeout releases the active conflict restriction, and a delayed command can still apply on the device after a later update starts.
+
 Remaining planned coverage:
 
 - Asynchronous end-to-end creation, dispatch, acknowledgement and status query using the simulator.
-- Rejection, gateway unavailability, missing and duplicate acknowledgements, timeout and late reconciliation.
 - Revert eligibility, adjusted applied values, unknown previous values, subsequent changes, no-ops, repeated revert and active-operation rejection.
-- Acknowledgement/timeout races and conflicts involving reverts.
+- Conflicts involving reverts.
 
 Use deterministic simulator seeds and accelerated timing where appropriate; avoid arbitrary sleeps. Record actual tests, commands and results before submission, and explicitly list omitted coverage.
 
