@@ -6,6 +6,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import static com.trackunit.devicemanagementcasechn.service.BulkUpdateRequestValidationException.Code.ACCOUNT_ID_REQUIRED;
+import static com.trackunit.devicemanagementcasechn.service.BulkUpdateRequestValidationException.Code.INVALID_SERIAL_NUMBERS;
+import static com.trackunit.devicemanagementcasechn.service.BulkUpdateRequestValidationException.Code.INVALID_SETTING_KEY;
+import static com.trackunit.devicemanagementcasechn.service.BulkUpdateRequestValidationException.Code.INVALID_SETTING_VALUE;
+import static com.trackunit.devicemanagementcasechn.service.BulkUpdateRequestValidationException.Code.SERIAL_NUMBERS_REQUIRED;
+
 @Component
 public class BulkUpdateRequestValidator {
     private static final Set<String> OPERATING_MODES = Set.of("ALWAYS_ON", "POWER_SAVE", "DEEP_SLEEP");
@@ -13,23 +19,24 @@ public class BulkUpdateRequestValidator {
     public NormalizedBulkUpdateRequest validate(String accountId, String settingKey, String value,
                                                 List<String> serialNumbers) {
         if (accountId == null || accountId.isBlank()) {
-            throw new IllegalArgumentException("Account ID is required");
+            throw new BulkUpdateRequestValidationException(ACCOUNT_ID_REQUIRED, "Account ID is required");
         }
         if (serialNumbers == null || serialNumbers.isEmpty()) {
-            throw new IllegalArgumentException("At least one serial number is required");
+            throw new BulkUpdateRequestValidationException(SERIAL_NUMBERS_REQUIRED, "At least one serial number is required");
         }
         if (serialNumbers.stream().anyMatch(serial -> serial == null)) {
-            throw new IllegalArgumentException("Serial numbers must not be null");
+            throw new BulkUpdateRequestValidationException(INVALID_SERIAL_NUMBERS, "Serial numbers must not be null");
         }
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("Setting value is required");
+            throw new BulkUpdateRequestValidationException(INVALID_SETTING_VALUE, "Setting value is required");
         }
 
         String normalizedValue = switch (settingKey) {
             case "operatingMode" -> validateOperatingMode(value);
             case "reportingIntervalSeconds" -> normalizeInteger(settingKey, value, 30, 3600);
             case "input1OffsetHours" -> normalizeInteger(settingKey, value, 0, 99999);
-            case null, default -> throw new IllegalArgumentException("Unsupported setting key");
+            case null, default ->
+                    throw new BulkUpdateRequestValidationException(INVALID_SETTING_KEY, "Unsupported setting key");
         };
 
         var distinctSerialNumbers = new LinkedHashSet<>(serialNumbers);
@@ -39,7 +46,7 @@ public class BulkUpdateRequestValidator {
 
     private String validateOperatingMode(String value) {
         if (!OPERATING_MODES.contains(value)) {
-            throw new IllegalArgumentException("Unsupported operatingMode value");
+            throw new BulkUpdateRequestValidationException(INVALID_SETTING_VALUE, "Unsupported operatingMode value");
         }
         return value;
     }
@@ -49,12 +56,13 @@ public class BulkUpdateRequestValidator {
         try {
             parsedValue = Integer.parseInt(value);
         } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException(settingKey + " must be an integer between " + minimum + " and " + maximum,
-                    exception);
+            throw new BulkUpdateRequestValidationException(INVALID_SETTING_VALUE,
+                    settingKey + " must be an integer between " + minimum + " and " + maximum, exception);
         }
 
         if (parsedValue < minimum || parsedValue > maximum) {
-            throw new IllegalArgumentException(settingKey + " must be between " + minimum + " and " + maximum);
+            throw new BulkUpdateRequestValidationException(INVALID_SETTING_VALUE,
+                    settingKey + " must be between " + minimum + " and " + maximum);
         }
         return Integer.toString(parsedValue);
     }

@@ -28,9 +28,9 @@ The acknowledgement timeout defaults to two minutes from dispatch start (`bulk-u
 
 ## Example GraphQL requests
 
-The `bulkUpdate` query is implemented and verified through MockMvc. It returns `null` for foreign, missing, or malformed IDs. The two mutation examples describe the planned API. All requests use the account header above and `Content-Type: application/json` when sent over HTTP. The example serial numbers exist in the supplied CSV under `acc_nordbyg`.
+The `bulkUpdate` query and `createBulkUpdate` mutation are verified through MockMvc. The query returns `null` for foreign, missing, or malformed IDs. The revert mutation example describes the planned API. All requests use the account header above and `Content-Type: application/json` when sent over HTTP. The example serial numbers exist in the supplied CSV under `acc_nordbyg`.
 
-The planned creation mutation:
+Create a bulk update:
 
 ```graphql
 mutation {
@@ -44,6 +44,8 @@ mutation {
   }
 }
 ```
+
+The creation payload contains the committed operation and any per-device rejection errors. The input fields are nullable in the schema so omitted fields can produce payload errors such as `INVALID_SETTING_KEY`, `INVALID_SETTING_VALUE`, and `SERIAL_NUMBERS_REQUIRED`. An invalid request has a null `bulkUpdate` and creates no operation.
 
 Poll an existing operation using its ID:
 
@@ -78,7 +80,7 @@ Use the original operation ID after it has completed. Poll the returned revert I
 
 ## What I built
 
-Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, bulk creation, scheduled dispatch with atomic claims and acknowledgement reconciliation, persistence of linked revert operations, and the account-scoped GraphQL polling query.
+Completed so far: Java 21 / Spring Boot 3 project setup, simulator integration, Flyway schema and H2 configuration, JPA mappings and repositories, scheduled dispatch with atomic claims and acknowledgement reconciliation, persistence of linked revert operations, and account-scoped GraphQL creation and polling.
 
 Planned: a GraphQL backend that accepts bulk configuration requests, validates each device, persists the operation, dispatches commands asynchronously, tracks acknowledgements and timeouts, and creates a separate revert operation for eligible devices. The API exposes progress and individual outcomes rather than requiring the client to wait for hardware responses.
 
@@ -161,6 +163,8 @@ Revert dispatch verification: Maven 3.10.2 `clean verify` passed using the same 
 Revert history lookup failure verification: Maven 3.10.2 `clean verify` passed using the same fallback (99 tests, 0 failures). The regression test injects a repository read failure after a revert is claimed and verifies that H2 records `FAILED` with `REVERT_HISTORY_LOOKUP_FAILED` before any settings read or gateway send.
 
 GraphQL query verification: Maven 3.10.2 `clean verify` passed using the same fallback (106 tests, 0 failures). Seven MockMvc cases against Flyway-managed H2 cover the required account header, account-scoped lookup, case-insensitive canonical UUIDs and shortened UUID rejection, device details, counts across all eight states, and completion with terminal failures.
+
+GraphQL creation verification: Maven 3.10.2 `clean verify` passed using the same fallback (115 tests, 0 failures). Nine additional MockMvc cases cover mixed-device creation, owner-only polling of the result, validation errors with no database writes, and account header enforcement.
 
 Remaining planned coverage:
 

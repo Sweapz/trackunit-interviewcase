@@ -2,6 +2,27 @@ type Query {
     bulkUpdate(id: ID!): BulkUpdate
 }
 
+type Mutation {
+    createBulkUpdate(input: CreateBulkUpdateInput!): CreateBulkUpdatePayload!
+}
+
+input CreateBulkUpdateInput {
+    settingKey: String
+    value: String
+    serialNumbers: [String!]
+}
+
+type CreateBulkUpdatePayload {
+    bulkUpdate: BulkUpdate
+    errors: [UserError!]!
+}
+
+type UserError {
+    code: String!
+    message: String!
+    serialNumber: String
+}
+
 type BulkUpdate {
     id: ID!
     kind: BulkUpdateKind!

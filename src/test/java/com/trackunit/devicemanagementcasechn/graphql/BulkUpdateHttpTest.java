@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,12 +20,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.FAILED;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.REJECTED;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.SUCCEEDED;
 import static com.trackunit.devicemanagementcasechn.persistence.DeviceUpdateState.TIMED_OUT;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -37,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "bulk-update.scheduling.enabled=false"
 })
 @AutoConfigureMockMvc
-class BulkUpdateQueryHttpTest {
+class BulkUpdateHttpTest {
     private static final String ACCOUNT_ID = "acc_nordbyg";
     private static final Instant CREATED_AT = Instant.parse("2026-01-15T10:30:00Z");
     private static final String QUERY = """
@@ -46,6 +51,18 @@ class BulkUpdateQueryHttpTest {
                     id kind status settingKey value createdAt
                     counts { total pending dispatching sent succeeded failed timedOut rejected skipped }
                     devices { serialNumber state requestedValue reportedValue previousValue reason updatedAt timedOutAt }
+                }
+            }
+            """;
+    private static final String CREATE = """
+            mutation CreateBulkUpdate($input: CreateBulkUpdateInput!) {
+                createBulkUpdate(input: $input) {
+                    bulkUpdate {
+                        id kind status settingKey value
+                        counts { total pending rejected }
+                        devices { serialNumber state previousValue requestedValue reason }
+                    }
+                    errors { code message serialNumber }
                 }
             }
             """;
@@ -153,9 +170,113 @@ class BulkUpdateQueryHttpTest {
                 .andExpect(jsonPath("$.data").doesNotExist());
     }
 
+    @Test
+    void createsAMixedOperationThatOnlyTheOwningAccountCanPoll() throws Exception {
+        var result = create(Map.of("settingKey", "operatingMode", "value", "POWER_SAVE", "serialNumbers",
+                        List.of("3456281", "3456281", "3475919", "3518799", "unknown")), ACCOUNT_ID)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.createBulkUpdate.bulkUpdate.kind").value("UPDATE"))
+                .andExpect(jsonPath("$.data.createBulkUpdate.bulkUpdate.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.createBulkUpdate.bulkUpdate.counts.total").value(4))
+                .andExpect(jsonPath("$.data.createBulkUpdate.bulkUpdate.counts.pending").value(1))
+                .andExpect(jsonPath("$.data.createBulkUpdate.bulkUpdate.counts.rejected").value(3))
+                .andExpect(jsonPath("$.data.createBulkUpdate.bulkUpdate.devices[?(@.state == 'PENDING')].serialNumber",
+                        contains("3456281")))
+                .andExpect(jsonPath("$.data.createBulkUpdate.bulkUpdate.devices[?(@.state == 'PENDING')].previousValue",
+                        contains("ALWAYS_ON")))
+                .andExpect(jsonPath("$.data.createBulkUpdate.errors[?(@.code == 'DEVICE_NOT_AVAILABLE')].serialNumber",
+                        containsInAnyOrder("3518799", "unknown")))
+                .andExpect(jsonPath("$.data.createBulkUpdate.errors[?(@.code == 'DEVICE_NOT_AVAILABLE')].message",
+                        contains("Device is not available", "Device is not available")))
+                .andExpect(jsonPath("$.data.createBulkUpdate.errors[?(@.code == 'MODEL_NOT_SUPPORTED')].serialNumber",
+                        contains("3475919")))
+                .andReturn();
+
+        String id = json.readTree(result.getResponse().getContentAsString())
+                .at("/data/createBulkUpdate/bulkUpdate/id").asText();
+        query(id, ACCOUNT_ID)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.bulkUpdate.id").value(id))
+                .andExpect(jsonPath("$.data.bulkUpdate.counts.total").value(4));
+        query(id, "acc_alpenrent")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.bulkUpdate").value(nullValue()));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidCreationRequests")
+    void invalidCreationRequestReturnsAPayloadErrorAndWritesNothing(Map<String, Object> input, String code)
+            throws Exception {
+        int existingOperations = countOperations();
+
+        create(input, ACCOUNT_ID)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.createBulkUpdate.bulkUpdate").value(nullValue()))
+                .andExpect(jsonPath("$.data.createBulkUpdate.errors", hasSize(1)))
+                .andExpect(jsonPath("$.data.createBulkUpdate.errors[0].code").value(code))
+                .andExpect(jsonPath("$.data.createBulkUpdate.errors[0].serialNumber").value(nullValue()));
+
+        assertThat(countOperations()).isEqualTo(existingOperations);
+    }
+
+    private static Stream<Arguments> invalidCreationRequests() {
+        var serials = List.of("3456281");
+        return Stream.of(
+                Arguments.of(Map.of("settingKey", "unknown", "value", "POWER_SAVE", "serialNumbers", serials),
+                        "INVALID_SETTING_KEY"),
+                Arguments.of(Map.of("value", "POWER_SAVE", "serialNumbers", serials), "INVALID_SETTING_KEY"),
+                Arguments.of(Map.of("settingKey", "reportingIntervalSeconds", "value", "29", "serialNumbers", serials),
+                        "INVALID_SETTING_VALUE"),
+                Arguments.of(Map.of("settingKey", "operatingMode", "serialNumbers", serials), "INVALID_SETTING_VALUE"),
+                Arguments.of(Map.of("settingKey", "operatingMode", "value", "POWER_SAVE", "serialNumbers", List.of()),
+                        "SERIAL_NUMBERS_REQUIRED"),
+                Arguments.of(Map.of("settingKey", "operatingMode", "value", "POWER_SAVE"), "SERIAL_NUMBERS_REQUIRED"));
+    }
+
+    @Test
+    void creationRequiresAnAccountHeader() throws Exception {
+        int existingOperations = countOperations();
+
+        create(Map.of("settingKey", "operatingMode", "value", "POWER_SAVE", "serialNumbers", List.of("3456281")), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors[0].extensions.code").value("ACCOUNT_ID_REQUIRED"))
+                .andExpect(jsonPath("$.data").doesNotExist());
+
+        assertThat(countOperations()).isEqualTo(existingOperations);
+    }
+
+    @Test
+    void creationInputCannotOverrideTheAccountHeader() throws Exception {
+        int existingOperations = countOperations();
+
+        create(Map.of("settingKey", "operatingMode", "value", "POWER_SAVE", "serialNumbers", List.of("3456281"),
+                        "accountId", "acc_alpenrent"), ACCOUNT_ID)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors").isNotEmpty())
+                .andExpect(jsonPath("$.data.createBulkUpdate").doesNotExist());
+
+        assertThat(countOperations()).isEqualTo(existingOperations);
+    }
+
+    private int countOperations() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM bulk_update", Integer.class);
+    }
+
+    private ResultActions create(Map<String, Object> input, String accountId) throws Exception {
+        return execute(CREATE, Map.of("input", input), accountId);
+    }
+
     private ResultActions query(String id, String accountId) throws Exception {
+        return execute(QUERY, Map.of("id", id), accountId);
+    }
+
+    private ResultActions execute(String document, Map<String, Object> variables, String accountId) throws Exception {
         var request = post("/graphql").contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("query", QUERY, "variables", Map.of("id", id))));
+                .content(json.writeValueAsString(Map.of("query", document, "variables", variables)));
         if (accountId != null) {
             request.header("X-Account-Id", accountId);
         }
